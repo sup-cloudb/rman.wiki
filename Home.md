@@ -7,9 +7,21 @@ Create bucket to manage the backup logs (db_backup_logs for example). This is th
 Create a bucket to store the wallet backups (db_backup_wallets for example). This is the central location for all backup logs.
 Create a bucket to store the piece backups (db_backup_metadata for example). This is the central location for metadata mutaveis.
 
-O bucket db_backup_full, onde é a central location for all backup pieces sera criado pela ferramenta.
+O bucket db_backup_full, onde é a central location for all backup pieces deve ser criado com a retention rule desejada.
+Esse exemplo estamos criando para 10 years com retention rule lock padrao de 31 dias.
 
-<img width="1287" height="498" alt="image" src="https://github.com/user-attachments/assets/9d234d78-d1f5-4749-85c7-38015dcacbdc" />
+<img width="1196" height="705" alt="image" src="https://github.com/user-attachments/assets/ba4fcba3-0022-4cf8-a71e-ce48b9480f6c" />
+
+
+***
+
+<img width="1701" height="764" alt="image" src="https://github.com/user-attachments/assets/5664bfa2-9e65-426d-a89f-e5b808df4aa8" />
+
+
+***
+
+<img width="1615" height="415" alt="image" src="https://github.com/user-attachments/assets/195d8189-f51c-4f17-8f08-d1221dfdeb3e" />
+
 
 
 ## OCI RMAN MODULE 
