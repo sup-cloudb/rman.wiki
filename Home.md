@@ -24,7 +24,63 @@ No nosso procedimento, isso significa que não precisamos baixar a biblioteca se
 <img width="653" height="129" alt="image" src="https://github.com/user-attachments/assets/dbe4b9a2-363d-4f69-ae07-131d407d319c" />
 
 
-ls -1 "$ORACLE_HOME/lib" | egrep '^(oci_installer|opc_installer|az_setup|osbws_installer|ra_installer|opc_aarch64|osbws_aarch64|ra_aarch64)\.zip$'
+```
+[oracle@hostvmy1-wlnlf ~]$ ls -1 "$ORACLE_HOME/lib" | egrep '^(oci_installer|opc_installer|az_setup|osbws_installer|ra_installer|opc_aarch64|osbws_aarch64|ra_aarch64)\.zip$'
+az_setup.zip
+oci_installer.zip
+opc_installer.zip
+osbws_installer.zip
+ra_installer.zip
+
+```
 
 
 <img width="1447" height="139" alt="image" src="https://github.com/user-attachments/assets/13f9bcc8-38ae-48ef-8909-12cbab2e7159" />
+
+
+## Configurando o modulo rman
+
+1.  Criação dos diretorios : 
+Ajustando o path da private key : 
+[oracle@hostvmy1-wlnlf ~]$ cd ~
+[oracle@hostvmy1-wlnlf ~]$ mkdir .oci
+
+Faca o upload da chave privada em formato .pem
+
+[oracle@hostvmy1-wlnlf ~]$ cd /home/oracle/.oci/
+[oracle@hostvmy1-wlnlf ~]$ ls -lrt /home/oracle/.oci/
+
+
+`[oracle@hostvmy1-wlnlf .oci]$ ls -lrt`
+`total 4`
+`-rw-------. 1 oracle oinstall 1716 Aug 26 16:20 oci_api_key.pem`
+
+
+
+
+```
+## Criando o path onde a wallet que contera as credenciais para o object storage : 
+mkdir $ORACLE_HOME/dbs/opc_wallet
+mkdir -p /home/oracle/oci_backup_installer_26ai
+cp "$ORACLE_HOME/lib/oci_installer.zip" /home/oracle/oci_backup_installer_26ai/
+
+cd /home/oracle/oci_backup_installer_26ai
+unzip oci_installer.zip
+ls -l oci_install.jar
+
+```
+
+2. Configurando o modulo rman para OCI BUCKET
+
+java -jar oci_install.jar \
+  -host https://objectstorage.sa-saopaulo-1.oraclecloud.com \
+  -pvtKeyFile /home/oracle/.oci/oci_api_key.pem \
+  -pubFingerPrint '8c:f8:9f:ac:65:66:c3:f1:e2:54:18:9a:2f:62:e5:a3' \
+  -uOCID 'ocid1.user.oc1..aaaaaaaanx6lsnnfrzdp74aoq3krntyjfc6v4zy67nukwavlvhwigzhn5upq' \
+  -tOCID 'ocid1.tenancy.oc1..aaaaaaaaoi6b5sxlv4z773boczybqz3h2vspvvru42jysvizl77lky22ijaq' \
+  -walletDir "$ORACLE_HOME/dbs/opc_wallet" \
+  -configFile "$ORACLE_HOME/dbs/opc${ORACLE_SID}.ora" \
+  -bucket 'DB26AI' \
+  -enableArchiving TRUE \
+  -archiveAfterBackup "1 day" \
+  -retainAfterRestore "48 hours"
