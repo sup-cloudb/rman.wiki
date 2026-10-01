@@ -3,9 +3,11 @@ Welcome to the rman wiki!
 
 ## Criando os buckets 
 
-Create bucket to manage the backup logs (db_backup_logs for example). This is the central location for all backup logs
-Create a bucket to store the wallet backups (db_backup_wallets for example). This is the central location for all backup logs
-Create a bucket to store the piece backups (db_backup_full for example). This is the central location for all backup pieces
+Create bucket to manage the backup logs (db_backup_logs for example). This is the central location for all backup logs.
+Create a bucket to store the wallet backups (db_backup_wallets for example). This is the central location for all backup logs.
+Create a bucket to store the piece backups (db_backup_metadata for example). This is the central location for metadata mutaveis.
+
+O bucket db_backup_full, onde é a central location for all backup pieces sera criado pela ferramenta.
 
 <img width="1287" height="498" alt="image" src="https://github.com/user-attachments/assets/9d234d78-d1f5-4749-85c7-38015dcacbdc" />
 
@@ -72,15 +74,24 @@ ls -l oci_install.jar
 
 2. Configurando o modulo rman para OCI BUCKET
 
+Quando montarmos o comando definitivo, usaremos a API key e os OCIDs do passo 3. Se o banco for 26ai e a biblioteca SBT nativa estiver no Oracle Home, podemos omitir -libDir; o instalador ainda criará o wallet e o arquivo de configuração.
+
+```
 java -jar oci_install.jar \
   -host https://objectstorage.sa-saopaulo-1.oraclecloud.com \
   -pvtKeyFile /home/oracle/.oci/oci_api_key.pem \
   -pubFingerPrint '8c:f8:9f:ac:65:66:c3:f1:e2:54:18:9a:2f:62:e5:a3' \
   -uOCID 'ocid1.user.oc1..aaaaaaaanx6lsnnfrzdp74aoq3krntyjfc6v4zy67nukwavlvhwigzhn5upq' \
   -tOCID 'ocid1.tenancy.oc1..aaaaaaaaoi6b5sxlv4z773boczybqz3h2vspvvru42jysvizl77lky22ijaq' \
+  -cOCID 'ocid1.compartment.oc1..aaaaaaaavpf3y4fxshi256hgzzlvphnzvz67p2sb5poychzvlw4aoil3yogq' \
   -walletDir "$ORACLE_HOME/dbs/opc_wallet" \
   -configFile "$ORACLE_HOME/dbs/opc${ORACLE_SID}.ora" \
-  -bucket 'DB26AI' \
+  -bucket 'db_backup_full' \
   -enableArchiving TRUE \
   -archiveAfterBackup "1 day" \
   -retainAfterRestore "48 hours"
+
+```
+
+
+<img width="1109" height="321" alt="image" src="https://github.com/user-attachments/assets/34976c00-5435-4004-b8e7-827b3c58ed8e" />
