@@ -1,10 +1,9 @@
 # Backup de longa retenção no Object Storage a partir de um standby com ADG
 
-> **Rascunho técnico para o blog Oracle.** Cenário: Oracle AI Database 26ai, *physical standby* de uma associação Data Guard na OCI, backups operacionais do primário protegidos pelo Autonomous Recovery Service (ARS) e cópia anual independente no OCI Object Storage. Os nomes, tempos e caminhos abaixo são exemplos a ajustar e validar no ambiente.
+Guardar um backup por muito tempo exige mais do que enviar arquivos para um bucket. É preciso saber onde estão os *backup pieces*, preservar a wallet de criptografia, registrar as informações necessárias à recuperação e alinhar a retenção do RMAN com as regras do Object Storage.
 
-O backup de longa retenção pode ser executado na **standby**, transferindo a leitura dos datafiles para ela. O primário continua protegido pelo ARS conforme sua política operacional. Neste procedimento, o RMAN da standby utiliza o **Oracle Database Cloud Backup Module for OCI** para gravar diretamente em um bucket com regra de retenção. O bucket temporário recebe os metadados auxiliares do módulo. Trata-se de duas rotas SBT distintas: a biblioteca do Recovery Service e a biblioteca OCI; escolher a correta também será essencial na recuperação.
+Neste guia, organizo o procedimento para configurar o Oracle Database Cloud Backup Module for OCI e executar com RMAN um backup de longa retenção **a partir da base standby com Active Data Guard**. O primário permanece protegido pelo Autonomous Recovery Service, enquanto a standby envia esse backup adicional ao OCI Object Storage, transferindo a leitura dos datafiles e o workload para o ambiente standby. O exemplo considera um banco Oracle AI Database 26ai na região de Montreal. 
 
-> **Ponto de atenção:** `KEEP` pode ser usado com o banco montado. A documentação afirma explicitamente que, **quando o banco está aberto**, o RMAN inclui automaticamente os archived redo logs necessários à consistência; ela não afirma, com essa frase, que uma physical standby montada seja sempre recuperável sem logs adicionais. Verifique os conjuntos gerados e valide a restauração antes de considerar o backup recuperável. [Referência da cláusula KEEP](https://docs.oracle.com/en/database/oracle/oracle-database/26/rcmrf/keepOption.html).
 
 ## 1. Confirmar o cenário e registrar os dados de recuperação
 
