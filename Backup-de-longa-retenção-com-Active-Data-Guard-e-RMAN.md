@@ -12,9 +12,9 @@ Crie previamente os quatro buckets no compartimento e na região escolhidos. **R
 
 | Bucket de exemplo | Finalidade | Regra de retenção |
 | --- | --- | --- |
-| `dbnew1_backup_full` | Peças RMAN do backup anual | Sim, conforme o prazo definido para o projeto |
+| `dbnew1_backup_full` | Peças RMAN do backup anual | Conforme política de retenção |
 | `dbnew1_backup_metadata` | Metadados e arquivos temporários exigidos pelo módulo | **Não** |
-| `dbnew1_backup_wallets` | Cópias protegidas da wallet TDE e material de recuperação | Conforme política específica de chaves |
+| `dbnew1_backup_wallets` | Cópias protegidas da wallet TDE e material de recuperação | Conforme política de retenção |
 | `dbnew1_backup_logs` | Logs, manifesto de handles e evidências | Conforme política de auditoria |
 
 No bucket `dbnew1_backup_full`, crie a regra de retenção no Console (**Bucket → Resources → Retention Rules**) e confira seu período antes de bloqueá-la. Regra de retenção protege os objetos contra remoção; uma política de ciclo de vida pode transferi-los para a camada **Archive**. Arquivamento e imutabilidade não são sinônimos. O bucket `dbnew1_backup_metadata` não deve receber regras de retenção. [Buckets imutáveis e módulo Oracle](https://docs.oracle.com/en/cloud/paas/db-backup-cloud/csdbb/storing-backups-oci-immutable-buckets.html); [regras de retenção OCI](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usingretentionrules.htm).
