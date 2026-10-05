@@ -66,23 +66,25 @@ Reúna o fingerprint da chave, os OCIDs do usuário, da tenancy e do compartment
 
 ```bash
 java -jar oci_install.jar \
-  -host https://objectstorage.sa-saopaulo-1.oraclecloud.com \
-  -pvtKeyFile /home/oracle/.oci/oci_api_key.pem \
-  -pubFingerPrint '<FINGERPRINT_DA_CHAVE>' \
-  -uOCID '<OCID_DO_USUARIO>' \
-  -tOCID '<OCID_DA_TENANCY>' \
-  -cOCID '<OCID_DO_COMPARTMENT>' \
+  -host "https://objectstorage.<REGIAO>.oraclecloud.com" \
+  -pvtKeyFile "/caminho/para/oci_api_key.pem" \
+  -pubFingerPrint "<FINGERPRINT_DA_API_KEY>" \
+  -uOCID "<OCID_DO_USUARIO>" \
+  -tOCID "<OCID_DA_TENANCY>" \
+  -cOCID "<OCID_DO_COMPARTIMENTO>" \
   -walletDir "$ORACLE_HOME/dbs/opc_wallet" \
   -configFile "$ORACLE_HOME/dbs/opc${ORACLE_SID}.ora" \
-  -bucket 'db_backup_full' \
   -enableArchiving TRUE \
-  -archiveAfterBackup '1 day' \
-  -retainAfterRestore '48 hours'
+  -archiveAfterBackup "1 day" \
+  -retainAfterRestore "48 hours" \
+  -immutable-bucket "<BUCKET_IMUTAVEL>" \
+  -temp-metadata-bucket "<BUCKET_TEMPORARIO>"
 ```
 
 Como a biblioteca SBT nativa já está no Oracle Home desta instalação, o exemplo não usa `-libDir`. A opção `-enableArchiving` configura o arquivamento automático dos objetos do bucket: depois de um dia, os backups passam à camada Archive; após uma restauração para a camada padrão, permanecem nela por 48 horas. Verifique também os efeitos dessa política sobre os demais objetos existentes no bucket.
 
-![Instalação e configuração do módulo OCI](https://github.com/user-attachments/assets/34976c00-5435-4004-b8e7-827b3c58ed8e)
+<img width="1112" height="316" alt="image" src="https://github.com/user-attachments/assets/1dc0070f-5f22-45a7-8873-c1d84716d9b9" />
+
 
 ## 4. Preparar a automação
 
@@ -99,73 +101,216 @@ O exemplo abaixo **não executa exclusão automática**. A versão original do p
 Salve o conteúdo a seguir como `/home/oracle/archive_backups/scripts/rman.sh`:
 
 ```bash
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/bash -x
 
 source /home/oracle/.bashrc
 
-if [[ -d /var/opt/oracle/dbaas_acfs ]]; then
-  DB_TYPE=Exadata
-  DB_NAME="${1:?Informe o DB_NAME como primeiro argumento para Exadata}"
-  source "/home/oracle/${DB_NAME}.env"
-  TNS_ADMIN="/var/opt/oracle/dbaas_acfs/${DB_NAME}/TEMP_TNS"
-  WALLET_LOCATION="/var/opt/oracle/dbaas_acfs/${DB_NAME}/wallet_root"
-elif [[ -d /opt/oracle/dcs/commonstore/dbrs ]]; then
-  DB_TYPE=BaseDB
-  TNS_ADMIN="/opt/oracle/dcs/commonstore/dbrs/${ORACLE_UNQNAME:?}"
-  WALLET_LOCATION="/opt/oracle/dcs/commonstore/wallets/${ORACLE_UNQNAME}"
+
+#******************************************************************
+#
+#  Determine the DB type and set variable.
+#
+#******************************************************************
+
+
+if [ -d /var/opt/oracle/dbaas_acfs ]
+then
+  echo "Exadata"
+  export DB_TYPE="Exadata"
+elif [ -d /opt/oracle/dcs/commonstore/dbrs ]
+  then
+  echo "BaseDB"
+  export DB_TYPE="BaseDB"
+  export TNS_ADMIN=/opt/oracle/dcs/commonstore/dbrs/$ORACLE_UNQNAME
+  export WALLET_LOCATION=/opt/oracle/dcs/commonstore/wallets/$ORACLE_UNQNAME
 else
-  echo 'Tipo de ambiente não identificado.' >&2
+  echo "Unknown DB type"
   exit 1
 fi
-export TNS_ADMIN WALLET_LOCATION
 
-SCRIPT_DIR=/home/oracle/archive_backups/scripts
-LOG_DIR=/home/oracle/archive_backups/logs
-NOW=$(date +%Y%m%d)
-NOW_STAMP=$(date +%Y%m%d%H%M%S)
-KEEP_DAYS=60
-KEEP_UNTIL=$(date -d "+${KEEP_DAYS} days" +%Y%m%d)
-TAG="KEEP_${ORACLE_UNQNAME}_${NOW}"
-LOGFILE="${ORACLE_UNQNAME}_archive_${NOW}_until_${KEEP_UNTIL}.log"
-WALLET_TAR="${ORACLE_UNQNAME}_wallet_${NOW_STAMP}.tar"
-NAMESPACE='<NAMESPACE_DO_OBJECT_STORAGE>'
-WALLET_BUCKET=db_backup_wallets
-LOG_BUCKET=db_backup_logs
 
-# A wallet TDE é necessária para recuperar backups criptografados.
-TEMP_DIR=$(mktemp -d)
-trap 'rm -rf -- "$TEMP_DIR"' EXIT
-mkdir -p "$TEMP_DIR/wallet"
-cp "$WALLET_LOCATION"/tde/*.p12 "$TEMP_DIR/wallet/"
-tar -cf "$TEMP_DIR/$WALLET_TAR" -C "$TEMP_DIR" wallet
 
-oci os object put --namespace "$NAMESPACE" --bucket-name "$WALLET_BUCKET" \
-  --file "$TEMP_DIR/$WALLET_TAR" \
-  --name "${ORACLE_UNQNAME}/${NOW_STAMP}/${WALLET_TAR}"
 
-# Os parâmetros USING substituem &1 (tag), &2 (nome do banco) e &3 (dias).
-rman target / catalog /@dbrs \
-  log="$LOG_DIR/$LOGFILE" \
-  cmdfile="$SCRIPT_DIR/backup.rman" \
-  using "$TAG" "$ORACLE_UNQNAME" "$KEEP_DAYS"
+#******************************************************************
+#
+#  if this is ExaCC set the environment
+#
+#******************************************************************
 
-# Anexa ao log comandos úteis para catalogar os backup pieces.
-sqlplus -s '/ as sysdba' >> "$LOG_DIR/$LOGFILE" <<SQL
+ if [[ "$DB_TYPE" == "Exadata" ]]
+  then
+
+    if [ -z "$1" ]
+      then
+       echo "The first arguement is the DB_NAME and was not entered"
+       exit 1
+    fi
+
+  export DB_NAME=$1
+  echo $DB_NAME
+  source /home/oracle/${DB_NAME}.env
+  export TNS_ADMIN=/var/opt/oracle/dbaas_acfs/${DB_NAME}/TEMP_TNS
+  export WALLET_LOCATION=/var/opt/oracle/dbaas_acfs/${DB_NAME}/wallet_root
+fi
+
+
+
+
+
+
+
+#******************************************************************
+#
+#  Set the variables that are used in this script
+#
+#******************************************************************
+
+export SCRIPT_DIR=/home/oracle/archive_backups/scripts
+export CONFIG_FILE=/home/oracle/archive_backups/config
+export NOW=`date '+%Y%m%d'`
+export NOW_WALLET=`date '+%Y%m%d%M%S'`
+export KEEP=`date '+%Y%m%d' -d "+1 days"`
+export LOGFILE=${ORACLE_UNQNAME}_archive_${NOW}_until_${KEEP}.log
+export TAG=KEEP_${ORACLE_UNQNAME}_${NOW}
+export DELETE_FILE=/tmp/delete_list.temp
+export TAG_LIST=${SCRIPT_DIR}/tag_list.temp
+export WALLET_DIR=${ORACLE_UNQNAME}_wallet
+export WALLET_TAR=${ORACLE_UNQNAME}_wallet.tar
+
+
+
+
+#******************************************************************
+#
+#  set the number of days for KEEP backups
+#
+#******************************************************************
+
+export KEEP_DAYS=365
+
+
+
+
+#******************************************************************
+#
+#  Backup the encryption wallet
+#
+#******************************************************************
+
+
+
+
+if test -d /tmp/${WALLET_DIR}; then
+  rm  -R /tmp/${WALLET_DIR}
+fi
+
+mkdir /tmp/${WALLET_DIR}
+
+cp ${WALLET_LOCATION}/tde/*.p12 /tmp/${WALLET_DIR}/.
+
+if test -f /tmp/${WALLET_TAR}; then
+   rm /tmp/${WALLET_TAR}
+fi
+
+cd /tmp
+tar -cvf /tmp/${WALLET_TAR} ${WALLET_DIR}
+
+
+curl --request PUT --upload-file /tmp/${WALLET_TAR} https://objectstorage.sa-saopaulo-1.oraclecloud.com/p/34BUCDjlSFi7NWVAACWoRlWjRJXChs8bTlex7a04655U5ryk-Vn5BPZcTBhmRhzh/n/idi1o0a010nx/b/db_backup_wallets/o/${ORACLE_UNQNAME}/${NOW}/${WALLET_TAR}
+
+#oci os object put -bn dbbackup_wallets --file /tmp/${WALLET_TAR} --name ${ORACLE_UNQNAME}/${NOW_WALLET}/${WALLET_TAR} -ns idi1o0a010nx
+
+
+
+rm  -R /tmp/${WALLET_DIR}
+rm /tmp/${WALLET_TAR}
+
+
+
+
+
+#******************************************************************
+#
+#  get the list of backups from the catalog
+#
+#******************************************************************
+
+rman target / catalog /@dbrs log=${TAG_LIST} << EOF
+list backup of database;
+exit;
+EOF
+
+
+
+#******************************************************************
+#
+#  create script section to delete obsolete of previous archival backups
+#
+#******************************************************************
+
+if test -f ${DELETE_FILE}; then
+rm ${DELETE_FILE}
+fi
+
+
+touch ${DELETE_FILE}
+
+for i  in `grep Tag ${TAG_LIST} | cut -d" " -f21 | sort -u | grep KEEP`;
+do
+   echo 'delete obsolete recovery window of ${KEP_DAYS} days  tag='${i}';' >> ${DELETE_FILE}
+done
+
+
+
+#******************************************************************
+#
+#  create archival backup for $KEEP_DAYS and remove old obsolete backups
+#
+#******************************************************************
+
+rman target / catalog /@dbrs log=/home/oracle/archive_backups/logs/${LOGFILE} cmdfile=/home/oracle/archive_backups/scripts/rman_ltr.cmd using ${TAG} ${ORACLE_UNQNAME} ${KEEP_DAYS}
+
+
+
+#******************************************************************
+#
+#  create get list of commands to restore this backup
+#
+#******************************************************************
+
+
+sqlplus "/ as sysdba" << EOF  >> /home/oracle/archive_backups/logs/${LOGFILE}
 set linesize 130
 set pagesize 0
-select 'catalog device type ''SBT_TAPE'' backuppiece ''' || handle || ''';'
-  from v\$backup_piece
- where tag = upper('${TAG}');
+select 'catalog device type ''SBT_TAPE'' backuppiece ''' || handle || ''';' from v\$backup_piece where  tag =upper('${TAG}');
 exit;
-SQL
+EOF
 
-oci os object put --namespace "$NAMESPACE" --bucket-name "$LOG_BUCKET" \
-  --file "$LOG_DIR/$LOGFILE" \
-  --name "${ORACLE_UNQNAME}/${NOW_STAMP}/${LOGFILE}"
+
+
+#******************************************************************
+#
+#  Upload log file
+#
+#******************************************************************
+
+curl --request PUT --upload-file  /home/oracle/archive_backups/logs/${LOGFILE}  https://objectstorage.sa-saopaulo-1.oraclecloud.com/p/tRQiCqVjkmSchyD4888c4KfQQLkwuyJH13_jp9v7syLC55zzj0d-W_KfFeOIzBLO/n/idi1o0a010nx/b/db_backup_logs/o/${ORACLE_UNQNAME}/${NOW}/${LOGFILE}
+
+#oci os object put -bn dbbackup_logs --file /home/oracle/archive_backups/logs/${LOGFILE} --name ${ORACLE_UNQNAME}/${NOW_WALLET}/${LOGFILE} -ns idi1o0a010nx
+
+
+
+if test -f ${TAG_LIST}; then
+  rm ${TAG_LIST}
+fi
+
+if test -f ${DELETE_FILE}; then
+  rm ${DELETE_FILE}
+fi
+
 ```
 
-O script pressupõe que o OCI CLI já tenha autenticação funcional para o usuário `oracle`, que a conexão `catalog /@dbrs` esteja configurada e que a wallet TDE esteja no subdiretório `tde` apontado por `WALLET_LOCATION`. Confirme esses três pontos no ambiente antes de executar. Guarde a cópia da wallet com controles de acesso adequados.
+O script pressupõe o uso para direto para a URL configurada para o PAR sem necessidade de autenticaco, que a conexão `catalog /@dbrs` esteja configurada e que a wallet TDE esteja no subdiretório `tde` apontado por `WALLET_LOCATION`. Confirme esses três pontos no ambiente antes de executar. Guarde a cópia da wallet com controles de acesso adequados.
 
 ## 5. Criar o arquivo RMAN
 
