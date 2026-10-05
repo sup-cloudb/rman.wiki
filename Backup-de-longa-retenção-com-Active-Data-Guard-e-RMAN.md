@@ -45,13 +45,18 @@ Se for usar arquivamento automático, valide antes as permissões do serviço Ob
 No host da standby, confirme o Oracle Home e a disponibilidade do instalador. O exemplo usa o instalador encontrado em `$ORACLE_HOME/lib`; consulte a documentação correspondente ao RU instalado para verificar a biblioteca SBT e o alias `oracle.oci`.
 
 ```bash
+### Instalador/Modulo OCI 
 ls -l "$ORACLE_HOME/lib/oci_installer.zip"
-ls "$ORACLE_HOME/lib" | grep -E '(oci_installer|libopc|libra|libosbws)'
 
+### Criando os paths
 mkdir -p /home/oracle/.oci /home/oracle/oci_backup_installer_26ai
+
+### Instale a chave privada da API em /home/oracle/.oci/oci_api_key.pem.
 chmod 700 /home/oracle/.oci
-# Instale a chave privada da API em /home/oracle/.oci/oci_api_key.pem.
 chmod 600 /home/oracle/.oci/oci_api_key.pem
+
+### Descompactando o modulo no path de stage
+
 cp "$ORACLE_HOME/lib/oci_installer.zip" /home/oracle/oci_backup_installer_26ai/
 cd /home/oracle/oci_backup_installer_26ai
 unzip -o oci_installer.zip
