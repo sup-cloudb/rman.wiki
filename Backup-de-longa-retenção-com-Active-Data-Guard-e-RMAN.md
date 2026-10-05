@@ -61,8 +61,8 @@ java -jar oci_install.jar \
   -enableArchiving TRUE \
   -archiveAfterBackup '1 day' \
   -retainAfterRestore '48 hours' \
-  -immutable-bucket 'db_backup_full' \
-  -temp-metadata-bucket 'db_backup_metadata'
+  -immutable-bucket 'dbnew1_backup_full' \
+  -temp-metadata-bucket 'dbnew1_backup_metadata'
 ```
 
 Os dois buckets já devem existir. A opção `-immutable-bucket` não cria automaticamente o bucket imutável; não passe `-bucket` juntamente com os dois parâmetros de imutabilidade. Verifique no arquivo gerado as linhas correspondentes a `OPC_CONTAINER` e `OPC_TEMP_CONTAINER`, sem publicar chaves ou o conteúdo da wallet. Proteja tanto o arquivo de configuração quanto a wallet gerada.
@@ -72,13 +72,23 @@ grep -E '^(OPC_CONTAINER|OPC_TEMP_CONTAINER|OPC_COMPARTMENT_ID)=' \
   "$ORACLE_HOME/dbs/opc${ORACLE_SID}.ora"
 ```
 
-> **Captura sugerida:** saída do instalador com as credenciais validadas e os parâmetros de bucket do arquivo `opc*.ora`, com os identificadores sensíveis ocultos.
+Como a biblioteca SBT nativa já está no Oracle Home desta instalação, o exemplo não usa `-libDir`. A opção `-enableArchiving` configura o arquivamento automático dos objetos do bucket: depois de um dia, os backups passam à camada Archive; após uma restauração para a camada padrão, permanecem nela por 48 horas. Verifique também os efeitos dessa política sobre os demais objetos existentes no bucket.
 
-## 4. Preparar a execução RMAN na standby
+<img width="1112" height="316" alt="image" src="https://github.com/user-attachments/assets/1dc0070f-5f22-45a7-8873-c1d84716d9b9" />
 
-No exemplo anual, use `BACKUP AS COMPRESSED BACKUPSET DATABASE`, sem `INCREMENTAL LEVEL 0`. O backup completo independente evita depender da cadeia de incrementais do ARS. As instruções `SET` valem para esta sessão RMAN; não alteram persistentemente o `SHOW ALL`. A biblioteca `oracle.oci` é selecionada **explicitamente** nos canais desta execução.
 
-Salve como `/home/oracle/archive_backups/scripts/backup_standby.rman`:
+## 3. Preparar a execução RMAN na standby
+
+Crie uma pasta para os scripts, outra para a configuração e uma terceira para os logs:
+
+```bash
+mkdir -p /home/oracle/archive_backups/{scripts,config,logs}
+```
+
+O fluxo esperado é: identificar o ambiente, carregar as variáveis do banco, copiar a wallet TDE, executar o RMAN, registrar os identificadores dos *backup pieces* e enviar wallet e log ao Object Storage. Ajuste os caminhos de TNS e wallet conforme BaseDB ou Exadata.
+
+
+Salve como `/home/oracle/archive_backups/scripts/backup-LTR_DBNEW.rman`:
 
 ```rman
 SET ENCRYPTION ON;
@@ -87,25 +97,32 @@ SET COMPRESSION ALGORITHM 'MEDIUM' OPTIMIZE FOR LOAD TRUE;
 
 RUN {
   ALLOCATE CHANNEL ch1 DEVICE TYPE SBT_TAPE PARMS
-    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=&3)';
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
   ALLOCATE CHANNEL ch2 DEVICE TYPE SBT_TAPE PARMS
-    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=&3)';
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
+  ALLOCATE CHANNEL ch3 DEVICE TYPE SBT_TAPE PARMS
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
+  ALLOCATE CHANNEL ch4 DEVICE TYPE SBT_TAPE PARMS
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
 
   BACKUP AS COMPRESSED BACKUPSET DATABASE
     FORMAT '%d_KEEP_%T_%s_%p'
-    KEEP UNTIL TIME 'SYSDATE+&2'
+    KEEP UNTIL TIME 'SYSDATE+&3'
     TAG '&1';
-}
 
-LIST BACKUP TAG '&1';
+  RESTORE DATABASE FROM TAG '&1' PREVIEW;
+
+@/tmp/delete_list.temp
+}
 EXIT;
+
 ```
 
-Os argumentos `&1`, `&2` e `&3` recebem, respectivamente, a tag, os dias de retenção e o caminho do `opc*.ora`. Ajuste a quantidade de canais após medir carga de I/O na standby, utilização da rede e atraso de aplicação do Data Guard. Confirme o direito de uso da compressão `MEDIUM` para a edição e o licenciamento em questão. A criptografia exige acesso às chaves adequadas para a restauração futura.
+Ajuste a quantidade de canais após medir carga de I/O no standby, utilização da rede e atraso de aplicação do Data Guard. Confirme o direito de uso da compressão `MEDIUM` para a edição e o licenciamento em questão. A criptografia exige acesso às chaves adequadas para a restauração futura.
 
-**Archived redo logs:** confira no `LIST BACKUP TAG` e no log RMAN se o comando `KEEP` gerou as peças de archived redo necessárias. O texto da documentação garante explicitamente o backup automático desses logs quando o banco está aberto; não use essa passagem para concluir sozinho qual é o resultado em uma physical standby montada. Se os logs exigidos no ensaio não estiverem disponíveis, planeje **uma cópia adicional no mesmo destino OCI**, sob a proteção temporal correspondente, e valide a faixa de SCNs/sequências em um teste de recuperação. O comando `BACKUP ARCHIVELOG ALL` pode servir para uma coleta inicial do conjunto disponível, mas pode copiar muitos logs e, isoladamente, não comprova que o último redo necessário já foi arquivado. Não acrescente `PLUS ARCHIVELOG` ao `BACKUP ... KEEP`: essa combinação é vedada. [Referência KEEP](https://docs.oracle.com/en/database/oracle/oracle-database/26/rcmrf/keepOption.html); [sintaxe BACKUP](https://docs.oracle.com/en/database/oracle/oracle-database/26/rcmrf/BACKUP.html).
+O `KEEP UNTIL TIME` define por quanto tempo o RMAN trata esse backup como cópia de arquivo. O `PREVIEW` mostra os arquivos necessários para uma restauração; não executa a recuperação. A tag facilita a identificação do conjunto no catálogo e no log. O parâmetro `&2`, correspondente ao nome do banco, fica disponível ao script RMAN, embora não seja utilizado neste exemplo.
 
-**Control file:** ao executar `BACKUP ... KEEP`, o RMAN inclui o control file e o SPFILE nos conjuntos criados com os parâmetros do backup; **não cria um autobackup separado em decorrência desse comando**, mesmo se `CONFIGURE CONTROLFILE AUTOBACKUP ON` estiver ativo. Verifique em `LIST BACKUP OF CONTROLFILE` o handle e a mídia da peça resultante. Para recuperação sem catálogo, conserve o `DBID`, os identificadores das peças no OCI e o material de acesso; se seu plano também exigir um autobackup independente no formato `%F`, ele precisará ser planejado e identificado separadamente. Como o controle da standby é distinto do primário, ensaie o procedimento completo para o destino planejado. [Referência KEEP, notas sobre control file e autobackup](https://docs.oracle.com/en/database/oracle/oracle-database/26/rcmrf/keepOption.html).
+**Control file:** ao executar `BACKUP ... KEEP`, o RMAN inclui o control file e o SPFILE nos conjuntos criados com os parâmetros do backup; **não cria um autobackup separado em decorrência desse comando**, mesmo se `CONFIGURE CONTROLFILE AUTOBACKUP ON` estiver ativo. Verifique em `LIST BACKUP OF CONTROLFILE` o handle e a mídia da peça resultante. 
 
 ## 5. Executar e preservar um manifesto do backup
 
