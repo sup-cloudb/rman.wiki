@@ -17,11 +17,11 @@ Crie previamente os quatro buckets no compartimento e na região escolhidos. **R
 | `dbnew1_backup_wallets` | Cópias protegidas da wallet TDE e material de recuperação | Conforme política de retenção |
 | `dbnew1_backup_logs` | Logs, manifesto de handles e evidências | Conforme política de auditoria |
 
-No bucket `dbnew1_backup_full`, crie a regra de retenção no Console (**Bucket → Resources → Retention Rules**) e confira seu período antes de bloqueá-la. Regra de retenção protege os objetos contra remoção; uma política de ciclo de vida pode transferi-los para a camada **Archive**. Arquivamento e imutabilidade não são sinônimos. O bucket `dbnew1_backup_metadata` não deve receber regras de retenção. [Buckets imutáveis e módulo Oracle](https://docs.oracle.com/en/cloud/paas/db-backup-cloud/csdbb/storing-backups-oci-immutable-buckets.html); [regras de retenção OCI](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usingretentionrules.htm).
+No bucket `dbnew1_backup_full`, crie a regra de retenção no Console (**Bucket → Resources → Retention Rules**) e confira seu período antes de fazer o lock-in. Regra de retenção protege os objetos contra remoção; uma política de ciclo de vida pode transferi-los para a camada **Archive**. Arquivamento e imutabilidade não são sinônimos. O bucket `dbnew1_backup_metadata` não deve receber regras de retenção. [Buckets imutáveis e módulo Oracle](https://docs.oracle.com/en/cloud/paas/db-backup-cloud/csdbb/storing-backups-oci-immutable-buckets.html); [regras de retenção OCI](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usingretentionrules.htm).
 
-Se for usar arquivamento automático, valide antes as permissões do serviço Object Storage para administrar objetos no compartimento e os efeitos da regra sobre **todos** os objetos já existentes no bucket. Faça o primeiro teste enquanto as peças ainda estão na camada Standard; a recuperação de objetos em Archive requer restauração da camada e acrescenta tempo ao teste. [Arquivamento automático](https://docs.oracle.com/en/cloud/paas/db-backup-cloud/csdbb/configuring-automatic-archival-oracle-cloud-infrastructure.html).
+Se for usar arquivamento automático, valide antes as permissões do serviço Object Storage para administrar objetos no compartimento e os efeitos da regra sobre **todos** os objetos já existentes no bucket. 
 
-> **Captura sugerida:** os dois buckets, a regra de retenção do bucket de peças e a ausência de regras no bucket temporário.
+![Configuração inicial do bucket no Object Storage](https://github.com/user-attachments/assets/ba4fcba3-0022-4cf8-a71e-ce48b9480f6c)
 
 ## 2. Preparar a chave de API e instalar o módulo **na standby**
 
