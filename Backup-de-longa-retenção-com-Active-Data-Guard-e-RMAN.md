@@ -8,22 +8,22 @@ Neste guia, organizo o procedimento para configurar o Oracle Database Cloud Back
 
 ## 1. Criar os buckets na região do backup
 
-Crie previamente os buckets no compartimento selecionado. Use uma combinação dedicada por banco para as peças imutáveis e seus metadados temporários.
+Crie previamente os quatro buckets no compartimento e na região escolhidos. **Reserve esse conjunto para um único banco:** não misture backups, wallets, logs ou metadados de bancos diferentes nos mesmos buckets. Inclua no nome de cada bucket um identificador do banco ao qual ele pertence. Neste exemplo, o prefixo `dbnew1` identifica o banco cujos backups serão armazenados. Para outro banco, crie outro conjunto de quatro buckets com seu próprio prefixo.
 
 | Bucket de exemplo | Finalidade | Regra de retenção |
 | --- | --- | --- |
-| `db_backup_full` | Peças RMAN do backup anual | Sim, conforme o prazo definido para o projeto |
-| `db_backup_metadata` | Metadados e arquivos temporários exigidos pelo módulo | **Não** |
-| `db_backup_wallets` | Cópias protegidas da wallet TDE e material de recuperação | Conforme política específica de chaves |
-| `db_backup_logs` | Logs, manifesto de handles e evidências | Conforme política de auditoria |
+| `dbnew1_backup_full` | Peças RMAN do backup anual | Sim, conforme o prazo definido para o projeto |
+| `dbnew1_backup_metadata` | Metadados e arquivos temporários exigidos pelo módulo | **Não** |
+| `dbnew1_backup_wallets` | Cópias protegidas da wallet TDE e material de recuperação | Conforme política específica de chaves |
+| `dbnew1_backup_logs` | Logs, manifesto de handles e evidências | Conforme política de auditoria |
 
-No bucket `db_backup_full`, crie a regra de retenção no Console (**Bucket → Resources → Retention Rules**) e confira seu período antes de bloqueá-la. Regra de retenção protege os objetos contra remoção; uma política de ciclo de vida pode transferi-los para a camada **Archive**. Arquivamento e imutabilidade não são sinônimos. O bucket `db_backup_metadata` não deve receber regras de retenção. [Buckets imutáveis e módulo Oracle](https://docs.oracle.com/en/cloud/paas/db-backup-cloud/csdbb/storing-backups-oci-immutable-buckets.html); [regras de retenção OCI](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usingretentionrules.htm).
+No bucket `dbnew1_backup_full`, crie a regra de retenção no Console (**Bucket → Resources → Retention Rules**) e confira seu período antes de bloqueá-la. Regra de retenção protege os objetos contra remoção; uma política de ciclo de vida pode transferi-los para a camada **Archive**. Arquivamento e imutabilidade não são sinônimos. O bucket `dbnew1_backup_metadata` não deve receber regras de retenção. [Buckets imutáveis e módulo Oracle](https://docs.oracle.com/en/cloud/paas/db-backup-cloud/csdbb/storing-backups-oci-immutable-buckets.html); [regras de retenção OCI](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usingretentionrules.htm).
 
 Se for usar arquivamento automático, valide antes as permissões do serviço Object Storage para administrar objetos no compartimento e os efeitos da regra sobre **todos** os objetos já existentes no bucket. Faça o primeiro teste enquanto as peças ainda estão na camada Standard; a recuperação de objetos em Archive requer restauração da camada e acrescenta tempo ao teste. [Arquivamento automático](https://docs.oracle.com/en/cloud/paas/db-backup-cloud/csdbb/configuring-automatic-archival-oracle-cloud-infrastructure.html).
 
 > **Captura sugerida:** os dois buckets, a regra de retenção do bucket de peças e a ausência de regras no bucket temporário.
 
-## 3. Preparar a chave de API e instalar o módulo **na standby**
+## 2. Preparar a chave de API e instalar o módulo **na standby**
 
 No host da standby, confirme o Oracle Home e a disponibilidade do instalador. O exemplo usa o instalador encontrado em `$ORACLE_HOME/lib`; consulte a documentação correspondente ao RU instalado para verificar a biblioteca SBT e o alias `oracle.oci`.
 
