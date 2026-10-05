@@ -332,84 +332,38 @@ RUN {
 EXIT;
 ```
 
-O `KEEP UNTIL TIME` define por quanto tempo o RMAN trata esse backup como cópia de arquivo. O `PREVIEW` mostra os arquivos necessários para uma restauração; não executa a recuperação. A tag facilita a identificação do conjunto no catálogo e no log. O parâmetro `&2`, correspondente ao nome do banco, fica disponível ao script RMAN, embora não seja utilizado neste exemplo.
-
-para executar , faça : 
-
-
-
-
-```
-./rman_ltr.sh DBNEW1
-
-```
-
-
-
-Salve o conteúdo a seguir como `/home/oracle/archive_backups/scripts/backup-LTR_DBNEW.rman`:
-
-```rman
-SET ENCRYPTION ON;
-SET ENCRYPTION ALGORITHM 'AES256';
-SET COMPRESSION ALGORITHM 'MEDIUM' OPTIMIZE FOR LOAD TRUE;
-
-RUN {
-  ALLOCATE CHANNEL ch1 DEVICE TYPE SBT_TAPE PARMS
-    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
-  ALLOCATE CHANNEL ch2 DEVICE TYPE SBT_TAPE PARMS
-    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
-  ALLOCATE CHANNEL ch3 DEVICE TYPE SBT_TAPE PARMS
-    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
-  ALLOCATE CHANNEL ch4 DEVICE TYPE SBT_TAPE PARMS
-    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
-
-  BACKUP AS COMPRESSED BACKUPSET DATABASE
-    FORMAT '%d_KEEP_%T_%s_%p'
-    KEEP UNTIL TIME 'SYSDATE+&3'
-    TAG '&1';
-
-  RESTORE DATABASE FROM TAG '&1' PREVIEW;
-
-@/tmp/delete_list.temp
-}
-EXIT;
-
-```
+O `KEEP UNTIL TIME` define por quanto tempo o RMAN trata esse backup como cópia de arquivo. O `PREVIEW` mostra os arquivos necessários para uma restauração; não executa a recuperação. A tag facilita a identificação do conjunto no catálogo e no log. 
 
 Ajuste a quantidade de canais após medir carga de I/O no standby, utilização da rede e atraso de aplicação do Data Guard. Confirme o direito de uso da compressão `MEDIUM` para a edição e o licenciamento em questão. A criptografia exige acesso às chaves adequadas para a restauração futura.
 
-O `KEEP UNTIL TIME` define por quanto tempo o RMAN trata esse backup como cópia de arquivo. O `PREVIEW` mostra os arquivos necessários para uma restauração; não executa a recuperação. A tag facilita a identificação do conjunto no catálogo e no log. O parâmetro `&2`, correspondente ao nome do banco, fica disponível ao script RMAN, embora não seja utilizado neste exemplo.
+Para executar de forma ad-hoc, faça : 
 
-**Control file:** ao executar `BACKUP ... KEEP`, o RMAN inclui o control file e o SPFILE nos conjuntos criados com os parâmetros do backup; **não cria um autobackup separado em decorrência desse comando**, mesmo se `CONFIGURE CONTROLFILE AUTOBACKUP ON` estiver ativo. Verifique em `LIST BACKUP OF CONTROLFILE` o handle e a mídia da peça resultante. 
+```
+./backup-LTR_DBNEW.sh DBNEW1
 
-
+```
 
 ## 6. Agendamento das execuções
 
- Pode
-
-Para executar às **02:00 de 1º de janeiro**, no crontab do usuário `oracle` da standby:
+Para agendar as execuções, seguem alguns exemplo de cron : 
 
 ```cron
-0 2 1 1 * /home/oracle/archive_backups/scripts/rman_ltr.sh <SID_DA_STANDBY>
+## Executar às **02:00 de 1º de janeiro**, no crontab do usuário `oracle` :
+0 2 1 1 * /home/oracle/archive_backups/scripts/backup-LTR_DBNEW.sh DBNEW1
 ```
 
 Se a entrada estiver em `/etc/crontab`, informe o usuário na sexta coluna:
 
 ```cron
-0 2 1 1 * oracle /home/oracle/archive_backups/scripts/rman_ltr.sh <SID_DA_STANDBY>
+0 2 1 1 * oracle /home/oracle/archive_backups/scripts/backup-LTR_DBNEW.sh DBNEW1
 ```
-
-O `rman_ltr.sh` do passo 5 já verifica o papel e registra peças e falhas; antes de usá-lo como job de produção, integre monitoramento, envio seguro do manifesto/log, checagem do Data Guard e o procedimento de archived logs comprovado no ensaio. Confirme o fuso horário do host e o impacto da janela na aplicação de redo. **Ative a cron somente após validar esse fluxo completo.**
 
 ## Tips & Tricks: cuidados que fizeram diferença no teste
 
-1. **Sem limpeza de archived logs no script anual.** `DELETE ARCHIVELOG` e `DELETE OBSOLETE` podem afetar a recuperação e as políticas de Data Guard/ARS; não faça a limpeza a partir desse job.
-2. **Backup completo para a retenção anual.** `BACKUP DATABASE` cria a cópia completa de arquivo; um `INCREMENTAL LEVEL 0` participa da estratégia de incrementais e deve ser uma decisão consciente, não um reflexo do job operacional.
-3. **FRA da standby: observar antes de ampliar.** Se um backup durar mais de um dia e o gerenciador da plataforma limpar archived logs cedo, confirme o espaço, a política de exclusão e a janela de retenção **na standby**. Em ambientes com `dbaascli`, `dbaascli database backup --dbname <DBNAME> --getConfig --configFile /tmp/standby-backup.cfg` permite inspecionar `archivelogRetentionDaysInFRA` e `manageArchivelogs`. Alterar o arquivo e aplicar `--configure` modifica a política gerenciada daquele banco: faça isso somente após confirmar o suporte no tipo de DB system e o efeito sobre a proteção existente. Aumentar o prazo sem espaço de FRA pode interromper o banco.
-4. **Evite confundir SBT do ARS com SBT do Object Storage.** Em um teste anterior, `CATALOG DEVICE TYPE SBT_TAPE BACKUPPIECE ...` usou o canal automático `libra.so` do Recovery Service e falhou com `KBHS-07502: File not found`; a peça tinha sido escrita no OCI. O canal de recuperação deve apontar para `oracle.oci` e para o `OPC_PFILE` correto.
-5. **Regra de retenção e bucket temporário.** `KBHS-00719: RetentionRuleViolation` pode indicar tentativa de alterar arquivos temporários no bucket protegido. Confirme `OPC_TEMP_CONTAINER` no `opc*.ora` e que o bucket temporário não tenha retenção. Um `SetBucketLCP: 400 Bad Request` na instalação também pede checagem da política de gerenciamento de objetos pelo serviço Object Storage e das regras de ciclo de vida existentes.
-6. **Retenção inclui acesso.** Documente quem mantém as credenciais OCI, a wallet TDE, o manifesto e o teste periódico. Objetos intactos por anos não bastam se as chaves ou metadados tiverem sido perdidos.
+1. **Sem limpeza de archived logs no script anual.** `DELETE ARCHIVELOG` e `DELETE OBSOLETE` podem afetar a recuperação e as políticas de Data Guard; não faça a limpeza a partir desse job.
+2. **Backup completo para a retenção anual.** `BACKUP DATABASE` cria a cópia completa de arquivo; um `INCREMENTAL LEVEL 0` participa da estratégia de incrementais.
+3. **Regra de retenção e bucket temporário.** `KBHS-00719: RetentionRuleViolation` pode indicar tentativa de alterar arquivos temporários no bucket protegido. Confirme `OPC_TEMP_CONTAINER` no `opc*.ora` e que o bucket temporário não tenha retenção. Um `SetBucketLCP: 400 Bad Request` na instalação também pede checagem da política de gerenciamento de objetos pelo serviço Object Storage e das regras de ciclo de vida existentes.
+4. **Em caso de SwitchOver ** - Deve-se haver a copia dos scripts para o novo ambiente standby e desabilitar os schedules de backup afim de nao haver conflito/Lock com o Autonomous Recovery Service.
 
 ## Referências Oracle
 
@@ -419,4 +373,3 @@ O `rman_ltr.sh` do passo 5 já verifica o papel e registra peças e falhas; ante
 - [Módulo OCI: buckets imutáveis](https://docs.oracle.com/en/cloud/paas/db-backup-cloud/csdbb/storing-backups-oci-immutable-buckets.html)
 - [OCI Object Storage: regras de retenção](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usingretentionrules.htm)
 
-**Para incorporar o resultado real ao post:** captura do papel da standby, versão e RU instalados, duração final aprovada (`KEEP` e regra do bucket), resultado do backup dos archived logs necessários, handle e localização do control file, restore em ambiente isolado e tempo medido para recuperar objetos Archive.
