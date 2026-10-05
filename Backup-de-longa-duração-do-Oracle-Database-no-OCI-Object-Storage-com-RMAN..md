@@ -376,12 +376,12 @@ Para finalizar agende na cron ou em outro software de scheduler :
 
 2. Revise a retenção dos logs na FRA antes de começar. No exemplo de DBNEW1, archivelogRetentionDaysInFRA=1. Se o backup puder durar mais de 24 horas, aumente esse valor com uma margem adequada e dimensione a FRA para suportar o volume de redo gerado no período. Aumentar o número de dias sem espaço disponível não garante que os arquivos permanecerão acessíveis.
 
-Para um backup anual que pode passar de 24 horas, eu usaria 3 dias como ponto de partida, ajustando conforme a duração observada e o espaço disponível na FRA. Faça a alteração pela configuração do dbaascli : 
+Para um backup anual que pode passar de 24 horas, eu usaria 3 dias como ponto de partida, ajustando conforme a duração observada e o espaço disponível na FRA. Faça a alteração pela configuração do dbaascli com o usuario oracle : 
 
 ```
+dbaascli database backup --dbname DBNEW1  --getConfig --configFile /tmp/configfileNEW1.cfg
 cp /tmp/configfileNEW1.cfg /tmp/configfileNEW1_3d.cfg
-sed -i 's/^archivelogRetentionDaysInFRA=1$/archivelogRetentionDaysInFRA=3/' \
-  /tmp/configfileNEW1_3d.cfg
+sed -i 's/^archivelogRetentionDaysInFRA=1$/archivelogRetentionDaysInFRA=3/'  /tmp/configfileNEW1_3d.cfg
 
 ```
 Confira a linha alterada e aplique a configuração com a opção documentada para o dbaascli:
@@ -389,8 +389,7 @@ Confira a linha alterada e aplique a configuração com a opção documentada pa
 ```
 grep '^archivelogRetentionDaysInFRA=' /tmp/configfileNEW1_3d.cfg
 
-dbaascli database backup --dbname DBNEW1 \
-  --configure --configFile /tmp/configfileNEW1_3d.cfg
+dbaascli database backup --dbname DBNEW1  --configure --configFile /tmp/configfileNEW1_3d.cfg
 
 ```
 
