@@ -380,6 +380,12 @@ Para um backup anual que pode passar de 24 horas, eu usaria 3 dias como ponto de
 
 ```
 dbaascli database backup --dbname DBNEW1  --getConfig --configFile /tmp/configfileNEW1.cfg
+
+```
+<img width="588" height="493" alt="image" src="https://github.com/user-attachments/assets/a8a07f69-0231-4211-a8d7-5f63234eeac5" />
+
+```
+
 cp /tmp/configfileNEW1.cfg /tmp/configfileNEW1_3d.cfg
 sed -i 's/^archivelogRetentionDaysInFRA=1$/archivelogRetentionDaysInFRA=3/'  /tmp/configfileNEW1_3d.cfg
 
