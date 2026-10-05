@@ -323,20 +323,22 @@ SET COMPRESSION ALGORITHM 'MEDIUM' OPTIMIZE FOR LOAD TRUE;
 
 RUN {
   ALLOCATE CHANNEL ch1 DEVICE TYPE SBT_TAPE PARMS
-    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_3/dbs/opcDB26AI1.ora)';
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
   ALLOCATE CHANNEL ch2 DEVICE TYPE SBT_TAPE PARMS
-    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_3/dbs/opcDB26AI1.ora)';
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
   ALLOCATE CHANNEL ch3 DEVICE TYPE SBT_TAPE PARMS
-    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_3/dbs/opcDB26AI1.ora)';
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
   ALLOCATE CHANNEL ch4 DEVICE TYPE SBT_TAPE PARMS
-    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_3/dbs/opcDB26AI1.ora)';
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
 
   BACKUP AS COMPRESSED BACKUPSET DATABASE
-    FORMAT '%U'
+    FORMAT '%d_KEEP_%T_%s_%p'
     KEEP UNTIL TIME 'SYSDATE+&3'
     TAG '&1';
 
   RESTORE DATABASE FROM TAG '&1' PREVIEW;
+
+@/tmp/delete_list.temp
 }
 EXIT;
 ```
