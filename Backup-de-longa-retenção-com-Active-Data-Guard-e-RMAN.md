@@ -5,24 +5,8 @@ Guardar um backup por muito tempo exige mais do que enviar arquivos para um buck
 Neste guia, organizo o procedimento para configurar o Oracle Database Cloud Backup Module for OCI e executar com RMAN um backup de longa retenção **a partir da base standby com Active Data Guard**. O primário permanece protegido pelo Autonomous Recovery Service, enquanto a standby envia esse backup adicional ao OCI Object Storage, transferindo a leitura dos datafiles e o workload para o ambiente standby. O exemplo considera um banco Oracle AI Database 26ai na região de Montreal. 
 
 
-## 1. Confirmar o cenário e registrar os dados de recuperação
 
-Execute as consultas **na standby escolhida**; não assuma o papel do banco pelo nome da instância. Registre o `DBID`, a região, o `DB_UNIQUE_NAME`, o estado da standby e o estado de aplicação dos redo logs.
-
-```sql
-SELECT name, db_unique_name, dbid, database_role, open_mode
-FROM v$database;
-
-SELECT dest_id, status, recovery_mode, gap_status
-FROM v$archive_dest_status
-WHERE type = 'PHYSICAL';
-```
-
-Confira no OCI Console a associação Data Guard e a política de backup do primário no ARS. Para a demonstração abaixo, identificamos a standby como `DBNEW1_STBY`, usamos a região `ca-montreal-1` e definimos `KEEP_DAYS=365`. A duração real da regra de retenção do bucket deve ser aprovada junto com o período RMAN: **um bucket bloqueado por dez anos combinado com `KEEP UNTIL SYSDATE+365` cria prazos diferentes**, podendo impedir limpeza após o primeiro ano. A política do Object Storage, a disponibilidade de metadados RMAN e a expiração `KEEP` têm funções diferentes.
-
-> **Captura sugerida:** associação Data Guard no Console, com os papéis dos bancos e a política ARS do primário; ocultar OCIDs e detalhes de rede.
-
-## 2. Criar os buckets na região do backup
+## 1. Criar os buckets na região do backup
 
 Crie previamente os buckets no compartimento selecionado. Use uma combinação dedicada por banco para as peças imutáveis e seus metadados temporários.
 
