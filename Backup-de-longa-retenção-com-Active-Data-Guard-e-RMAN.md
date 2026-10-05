@@ -1,4 +1,4 @@
-# Backup de longa retenção no Object Storage a partir de uma standby com Data Guard
+# Backup de longa retenção no Object Storage a partir de um standby com ADG
 
 > **Rascunho técnico para o blog Oracle.** Cenário: Oracle AI Database 26ai, *physical standby* de uma associação Data Guard na OCI, backups operacionais do primário protegidos pelo Autonomous Recovery Service (ARS) e cópia anual independente no OCI Object Storage. Os nomes, tempos e caminhos abaixo são exemplos a ajustar e validar no ambiente.
 
