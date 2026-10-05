@@ -4,7 +4,7 @@ Guardar um backup por muito tempo exige mais do que enviar arquivos para um buck
 
 Neste guia, organizo o procedimento usado para configurar o Oracle Database Cloud Backup Module for OCI e executar um backup de arquivo com RMAN. O exemplo considera um banco Oracle AI Database 26ai na região de São Paulo. Ajuste os caminhos, identificadores e políticas à sua instalação antes da execução.
 
-> **Antes de começar:** o exemplo de bucket prevê retenção de **10 anos**, enquanto o script de RMAN usa `KEEP_DAYS=60`. Essas políticas têm propósitos e prazos diferentes: após 60 dias, o RMAN pode considerar o backup obsoleto, mas a regra do bucket ainda impedirá a exclusão dos objetos. Defina a retenção de acordo com a necessidade real e teste o processo de limpeza antes de automatizá-lo. A configuração de `archiveAfterBackup` move os objetos para a camada Archive; ela **não** substitui uma regra de retenção.
+> **Antes de começar:** o exemplo de bucket prevê retenção de **10 anos**. Defina a retenção de acordo com a necessidade real e teste o processo de limpeza antes de automatizá-lo. A configuração de `archiveAfterBackup` move os objetos para a camada Archive; ela **não** substitui uma regra de retenção.
 
 ## 1. Organizar os buckets
 
