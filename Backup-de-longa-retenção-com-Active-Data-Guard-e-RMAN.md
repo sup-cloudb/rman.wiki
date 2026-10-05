@@ -2,7 +2,7 @@
 
 Guardar um backup por muito tempo exige mais do que enviar arquivos para um bucket. É preciso saber onde estão os *backup pieces*, preservar a wallet de criptografia, registrar as informações necessárias à recuperação e alinhar a retenção do RMAN com as regras do Object Storage.
 
-Neste guia, organizo o procedimento para configurar o Oracle Database Cloud Backup Module for OCI e executar com RMAN um backup de longa retenção **a partir da base standby com Active Data Guard**. O primário permanece protegido pelo Autonomous Recovery Service, enquanto a standby envia esse backup adicional ao OCI Object Storage, transferindo a leitura dos datafiles e o workload para o ambiente standby. O exemplo considera um banco Oracle AI Database 26ai na região de Montreal. 
+Neste guia, organizo o procedimento para configurar o Oracle Database Cloud Backup Module for OCI e executar com RMAN um backup de longa retenção **a partir da base standby com Active Data Guard**. O primário permanece protegido pelo Autonomous Recovery Service, enquanto a standby envia esse backup adicional ao OCI Object Storage, transferindo a leitura dos datafiles e o workload desse backup para o ambiente standby. O exemplo considera um banco Oracle AI Database 26ai na região de Montreal. 
 
 
 
