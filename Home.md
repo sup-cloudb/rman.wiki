@@ -1,5 +1,3 @@
-Welcome to the rman wiki!
-
 
 ## Criando os buckets 
 
