@@ -21,9 +21,6 @@ Crie o bucket `db_backup_full` com a regra de retenção desejada. Nas capturas 
 
 ![Configuração inicial do bucket no Object Storage](https://github.com/user-attachments/assets/ba4fcba3-0022-4cf8-a71e-ce48b9480f6c)
 
-![Configuração da regra de retenção](https://github.com/user-attachments/assets/5664bfa2-9e65-426d-a89f-e5b808df4aa8)
-
-![Detalhes da regra de retenção](https://github.com/user-attachments/assets/195d8189-f51c-4f17-8f08-d1221dfdeb3e)
 
 ### Requisição pré-autenticada para os logs
 
