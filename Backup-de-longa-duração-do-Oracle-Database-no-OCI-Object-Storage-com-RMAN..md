@@ -369,6 +369,25 @@ Para finalizar agende na cron ou em outro software de scheduler :
 0 2 1 1 * /home/oracle/archive_backups/scripts/rman_ltr.sh DBNEW1
 
 
+
+
+Para um backup anual que pode passar de 24 horas, eu usaria 3 dias como ponto de partida, ajustando conforme a duração observada e o espaço disponível na FRA. Faça a alteração pela configuração do dbaascli, não apenas no arquivo /tmp, pois --getConfig só exportou uma cópia:
+```
+cp /tmp/configfileNEW1.cfg /tmp/configfileNEW1_3d.cfg
+sed -i 's/^archivelogRetentionDaysInFRA=1$/archivelogRetentionDaysInFRA=3/' \
+  /tmp/configfileNEW1_3d.cfg
+
+```
+Confira a linha alterada e aplique a configuração com a opção documentada para o dbaascli:
+
+```
+grep '^archivelogRetentionDaysInFRA=' /tmp/configfileNEW1_3d.cfg
+
+dbaascli database backup --dbname DBNEW1 \
+  --configure --configFile /tmp/configfileNEW1_3d.cfg
+
+```
+
 ## Referências
 
 - [Configurações de backup em nuvem do RMAN no Oracle Database 19c](https://docs.oracle.com/en/database/oracle/oracle-database/19/bradv/rman-cloud-settings.html)
@@ -376,3 +395,4 @@ Para finalizar agende na cron ou em outro software de scheduler :
 - [Backup Cloud Service no Oracle AI Database 26ai](https://docs.oracle.com/en/database/oracle/oracle-database/26/bradv/backup-cloud-service.html)
 - [Criação de regras de retenção no OCI Object Storage](https://docs.oracle.com/pt-br/iaas/Content/Object/Tasks/usingretentionrules_topic-To_create_a_retention_rule.htm)
 - [Sintaxe de backups de arquivo no RMAN](https://docs.oracle.com/en/database/oracle/oracle-database/26/rcmrf/keepOption.html)
+
