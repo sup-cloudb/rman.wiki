@@ -343,7 +343,29 @@ EXIT;
 
 O `KEEP UNTIL TIME` define por quanto tempo o RMAN trata esse backup como cópia de arquivo. O `PREVIEW` mostra os arquivos necessários para uma restauração; não executa a recuperação. A tag facilita a identificação do conjunto no catálogo e no log. O parâmetro `&2`, correspondente ao nome do banco, fica disponível ao script RMAN, embora não seja utilizado neste exemplo.
 
+para executar , faça : 
+
+
+
+
+```
+./rman_ltr.sh DBNEW1
+
+```
+
+<img width="762" height="433" alt="image" src="https://github.com/user-attachments/assets/dda80206-2e11-424f-ae52-00ff7a99662b" />
+
+
 Antes de agendar o processo, valide a configuração SBT, o destino dos objetos, o conteúdo dos logs, a cópia da wallet e, principalmente, uma restauração de teste. Um *preview* bem-sucedido não substitui a validação prática da recuperação.
+
+Para finalizar agende na cron ou em outro software de scheduler : 
+
+## Para executar às 02h00 do primeiro dia de cada mês
+0 2 1 * * oracle /home/oracle/archive_backups/scripts/rman_ltr.sh DBNEW1
+
+## Para executar às 02h00 do dia 1º de janeiro de cada ano:
+0 2 1 1 * /home/oracle/archive_backups/scripts/rman_ltr.sh DBNEW1
+
 
 ## Referências
 
