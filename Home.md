@@ -1,148 +1,95 @@
+# Backup de longa retenção no Object Storage a partir de um standby com ADG
 
-## Criando os buckets 
+Guardar um backup por muito tempo exige mais do que enviar arquivos para um bucket. É preciso saber onde estão os *backup pieces*, preservar a wallet de criptografia, registrar as informações necessárias à recuperação e alinhar a retenção do RMAN com as regras do Object Storage.
 
-Create bucket to manage the backup logs (db_backup_logs for example). This is the central location for all backup logs.
-Create a bucket to store the wallet backups (db_backup_wallets for example). This is the central location for all backup logs.
-Create a bucket to store the piece backups (db_backup_metadata for example). This is the central location for metadata mutaveis.
-
-O bucket db_backup_full, onde é a central location for all backup pieces deve ser criado com a retention rule desejada.
-Esse exemplo estamos criando para 10 years com retention rule lock padrao de 31 dias.
-
-<img width="1196" height="705" alt="image" src="https://github.com/user-attachments/assets/ba4fcba3-0022-4cf8-a71e-ce48b9480f6c" />
-
-
-***
-
-<img width="1701" height="764" alt="image" src="https://github.com/user-attachments/assets/5664bfa2-9e65-426d-a89f-e5b808df4aa8" />
-
-
-***
-
-<img width="1615" height="415" alt="image" src="https://github.com/user-attachments/assets/195d8189-f51c-4f17-8f08-d1221dfdeb3e" />
-
-1. Create pre-authenticated URL to upload Log files from backups
-2. Click on the log file bucket to bring up the detail window for this bucket
-3. Click in “Pre-Authenticated Requests” under Resources in the bottom left hand corner.
-4. Click on “Create Pre-Authenticated Request”.
-5. Name your Pre-Authenticated URL, and ensure the “Access Type” is “Permit Object writes” and ensure that “enable Object Listing” is not selected.
-6. Pick an expiration data far in the future to ensure this will continue to be available.
-7. Copy the URL and save it.
-
-
-<img width="1060" height="552" alt="image" src="https://github.com/user-attachments/assets/f3e17c3f-4282-492f-96e8-02a98129d967" />
-
-
-***
-
-
-## OCI RMAN MODULE 
-
-Para o Oracle Database 19c, as bibliotecas SBT de backup em nuvem passaram a vir no próprio Oracle Home a partir do RU 19.27. Nessa versão, você as referencia pelo caminho do arquivo. A partir do 19.28, pode usar o alias oracle.oci na configuração do canal RMAN. https://docs.oracle.com/en/database/oracle/oracle-database/19/bradv/rman-cloud-settings.html
-
-Isso elimina o download separado da biblioteca SBT, mas não a configuração do acesso ao Object Storage: ainda precisamos preparar a autenticação, o wallet e o arquivo de configuração do módulo. 
-
-
-A documentação indica a biblioteca SBT e o instalador oci_installer.zip no ORACLE_HOME; para OCI, o canal RMAN pode usar o alias oracle.oci. A referência de disponibilidade é o RU 23.8 ou posterior — a numeração dos RUs do 26ai ainda começa com 23, como 23.26.x. [docs.oracle.com](https://docs.oracle.com/en/cloud/paas/db-backup-cloud/csdbb/installing-backup-module-oracle-database-backup-cloud-service.html?utm_source=chatgpt.com)
-No nosso procedimento, isso significa que não precisamos baixar a biblioteca separadamente. Ainda precisamos executar o instalador para criar o wallet e o arquivo de configuração que permitirão o acesso ao bucket.
-
-
-<img width="653" height="129" alt="image" src="https://github.com/user-attachments/assets/dbe4b9a2-363d-4f69-ae07-131d407d319c" />
-
-
-```
-[oracle@hostvmy1-wlnlf ~]$ ls -1 "$ORACLE_HOME/lib" | egrep '^(oci_installer|opc_installer|az_setup|osbws_installer|ra_installer|opc_aarch64|osbws_aarch64|ra_aarch64)\.zip$'
-az_setup.zip
-oci_installer.zip
-opc_installer.zip
-osbws_installer.zip
-ra_installer.zip
-
-```
-
-
-<img width="1447" height="139" alt="image" src="https://github.com/user-attachments/assets/13f9bcc8-38ae-48ef-8909-12cbab2e7159" />
-
-
-## Configurando o modulo rman
-
-1.  Criação dos diretorios : 
-Ajustando o path da private key : 
-[oracle@hostvmy1-wlnlf ~]$ cd ~
-[oracle@hostvmy1-wlnlf ~]$ mkdir .oci
-
-Faca o upload da chave privada em formato .pem
-
-[oracle@hostvmy1-wlnlf ~]$ cd /home/oracle/.oci/
-[oracle@hostvmy1-wlnlf ~]$ ls -lrt /home/oracle/.oci/
-
-
-`[oracle@hostvmy1-wlnlf .oci]$ ls -lrt`
-`total 4`
-`-rw-------. 1 oracle oinstall 1716 Aug 26 16:20 oci_api_key.pem`
+Neste guia, organizo o procedimento para configurar o Oracle Database Cloud Backup Module for OCI e executar com RMAN um backup de longa retenção **a partir da base standby com Active Data Guard**. O primário permanece protegido pelo Autonomous Recovery Service, enquanto a standby envia esse backup adicional ao OCI Object Storage, transferindo a leitura dos datafiles e o workload desse backup para o ambiente standby. O exemplo considera um banco Oracle AI Database 26ai na região de Montreal. 
 
 
 
+## 1. Criar os buckets na região do backup
 
-```
-## Criando o path onde a wallet que contera as credenciais para o object storage : 
-mkdir $ORACLE_HOME/dbs/opc_wallet
-mkdir -p /home/oracle/oci_backup_installer_26ai
+Crie previamente os quatro buckets no compartimento e na região escolhidos. **Reserve esse conjunto para um único banco:** não misture backups, wallets, logs ou metadados de bancos diferentes nos mesmos buckets. Inclua no nome de cada bucket um identificador do banco ao qual ele pertence. Neste exemplo, o prefixo `dbnew1` identifica o banco cujos backups serão armazenados. Para outro banco, crie outro conjunto de quatro buckets com seu próprio prefixo.
+
+| Bucket de exemplo | Finalidade | Regra de retenção |
+| --- | --- | --- |
+| `dbnew1_backup_full` | Peças RMAN do backup anual | Conforme política de retenção |
+| `dbnew1_backup_metadata` | Metadados e arquivos temporários exigidos pelo módulo | **Não** |
+| `dbnew1_backup_wallets` | Cópias protegidas da wallet TDE e material de recuperação | Conforme política de retenção |
+| `dbnew1_backup_logs` | Logs, manifesto de handles e evidências | Conforme política de auditoria |
+
+No bucket `dbnew1_backup_full`, crie a regra de retenção no Console (**Bucket → Resources → Retention Rules**) e confira seu período antes de fazer o lock-in. Regra de retenção protege os objetos contra remoção; uma política de ciclo de vida pode transferi-los para a camada **Archive**. Arquivamento e imutabilidade não são sinônimos. O bucket `dbnew1_backup_metadata` não deve receber regras de retenção. [Buckets imutáveis e módulo Oracle](https://docs.oracle.com/en/cloud/paas/db-backup-cloud/csdbb/storing-backups-oci-immutable-buckets.html); [regras de retenção OCI](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usingretentionrules.htm).
+
+Se for usar arquivamento automático, valide antes as permissões do serviço Object Storage para administrar objetos no compartimento e os efeitos da regra sobre **todos** os objetos já existentes no bucket. 
+
+![Configuração inicial do bucket no Object Storage](https://github.com/user-attachments/assets/ba4fcba3-0022-4cf8-a71e-ce48b9480f6c)
+
+## 2. Preparar a chave de API e instalar o módulo **na standby**
+
+No host da standby, confirme o Oracle Home e a disponibilidade do instalador. O exemplo usa o instalador encontrado em `$ORACLE_HOME/lib`; consulte a documentação correspondente ao RU instalado para verificar a biblioteca SBT e o alias `oracle.oci`.
+
+```bash
+### Instalador/Modulo OCI 
+ls -l "$ORACLE_HOME/lib/oci_installer.zip"
+
+### Criando os paths
+mkdir -p /home/oracle/.oci /home/oracle/oci_backup_installer_26ai
+
+### Instale a chave privada da API em /home/oracle/.oci/oci_api_key.pem.
+chmod 700 /home/oracle/.oci
+chmod 600 /home/oracle/.oci/oci_api_key.pem
+
+### Descompactando o modulo no path de stage
+
 cp "$ORACLE_HOME/lib/oci_installer.zip" /home/oracle/oci_backup_installer_26ai/
-
 cd /home/oracle/oci_backup_installer_26ai
-unzip oci_installer.zip
+unzip -o oci_installer.zip
 ls -l oci_install.jar
-
 ```
 
-2. Configurando o modulo rman para OCI BUCKET
+Gere uma API key para o usuário OCI autorizado a gravar no compartimento e anote os OCIDs e o fingerprint. Ajuste os valores entre `<...>`. A região do endpoint deve ser a região em que os buckets foram criados; neste cenário, a mesma região da standby é `ca-montreal-1`.
 
-Quando montarmos o comando definitivo, usaremos a API key e os OCIDs do passo 3. Se o banco for 26ai e a biblioteca SBT nativa estiver no Oracle Home, podemos omitir -libDir; o instalador ainda criará o wallet e o arquivo de configuração.
-
-```
+```bash
 java -jar oci_install.jar \
-  -host https://objectstorage.sa-saopaulo-1.oraclecloud.com \
-  -pvtKeyFile /home/oracle/.oci/oci_api_key.pem \
-  -pubFingerPrint '8c:f8:9f:ac:65:66:c3:f1:e2:54:18:9a:2f:62:e5:a3' \
-  -uOCID 'ocid1.user.oc1..aaaaaaaanx6lsnnfrzdp74aoq3krntyjfc6v4zy67nukwavlvhwigzhn5upq' \
-  -tOCID 'ocid1.tenancy.oc1..aaaaaaaaoi6b5sxlv4z773boczybqz3h2vspvvru42jysvizl77lky22ijaq' \
-  -cOCID 'ocid1.compartment.oc1..aaaaaaaavpf3y4fxshi256hgzzlvphnzvz67p2sb5poychzvlw4aoil3yogq' \
+  -host 'https://objectstorage.ca-montreal-1.oraclecloud.com' \
+  -pvtKeyFile '/home/oracle/.oci/oci_api_key.pem' \
+  -pubFingerPrint '<FINGERPRINT_DA_CHAVE>' \
+  -uOCID '<OCID_DO_USUARIO>' \
+  -tOCID '<OCID_DA_TENANCY>' \
+  -cOCID '<OCID_DO_COMPARTIMENTO>' \
   -walletDir "$ORACLE_HOME/dbs/opc_wallet" \
   -configFile "$ORACLE_HOME/dbs/opc${ORACLE_SID}.ora" \
-  -bucket 'db_backup_full' \
   -enableArchiving TRUE \
-  -archiveAfterBackup "1 day" \
-  -retainAfterRestore "48 hours"
-
+  -archiveAfterBackup '1 day' \
+  -retainAfterRestore '48 hours' \
+  -immutable-bucket 'dbnew1_backup_full' \
+  -temp-metadata-bucket 'dbnew1_backup_metadata'
 ```
 
+Os dois buckets já devem existir. A opção `-immutable-bucket` não cria automaticamente o bucket imutável; não passe `-bucket` juntamente com os dois parâmetros de imutabilidade. Verifique no arquivo gerado as linhas correspondentes a `OPC_CONTAINER` e `OPC_TEMP_CONTAINER`, sem publicar chaves ou o conteúdo da wallet. Proteja tanto o arquivo de configuração quanto a wallet gerada.
 
-<img width="1109" height="321" alt="image" src="https://github.com/user-attachments/assets/34976c00-5435-4004-b8e7-827b3c58ed8e" />
-
-### Download the rman.sh script and backup.rman scripts.
-
-1.	Determine if this is Base DB or ExaCS and set a variable.
-2.	Set the environment to communicate with the RMAN catalog on the Recovery Service.
-3.	Set variables for logs and tag
-4.	Set the KEEP time (this can be moved to passed variable if required).
-5.	Backup the wallet file and upload it to a bucket
-6.	Get a list of previous backups, and find the list of unique previous keep backups.
-7.	Attempt to delete any keep backups that have expired.
-8.	Create a new archival backup to object storage
-9.	Add the logfile, the commands to catalog the backups
-10.	Upload the log file to object storage.
-
-
-Crie os diretorios : 
-
-```
-[oracle@hostvmy1-wlnlf ~]$ mkdir -p /home/oracle/archive_backups/scripts
-[oracle@hostvmy1-wlnlf ~]$ mkdir -p /home/oracle/archive_backups/config
-[oracle@hostvmy1-wlnlf ~]$ mkdir -p /home/oracle/archive_backups/logs
+```bash
+grep -E '^(OPC_CONTAINER|OPC_TEMP_CONTAINER|OPC_COMPARTMENT_ID)=' \
+  "$ORACLE_HOME/dbs/opc${ORACLE_SID}.ora"
 ```
 
+Como a biblioteca SBT nativa já está no Oracle Home desta instalação, o exemplo não usa `-libDir`. A opção `-enableArchiving` configura o arquivamento automático dos objetos do bucket: depois de um dia, os backups passam à camada Archive; após uma restauração para a camada padrão, permanecem nela por 48 horas. Verifique também os efeitos dessa política sobre os demais objetos existentes no bucket.
 
+<img width="1112" height="316" alt="image" src="https://github.com/user-attachments/assets/1dc0070f-5f22-45a7-8873-c1d84716d9b9" />
+
+
+## 3. Preparar a execução RMAN no standby
+
+Crie uma pasta para os scripts, outra para a configuração e uma terceira para os logs:
+
+```bash
+mkdir -p /home/oracle/archive_backups/{scripts,config,logs}
 ```
+
+O fluxo esperado é: identificar o ambiente, carregar as variáveis do banco, copiar a wallet TDE, executar o RMAN, registrar os identificadores dos *backup pieces* e enviar wallet e log ao Object Storage. Ajuste os caminhos de TNS e wallet conforme BaseDB ou Exadata.
+
+Salve o conteúdo a seguir como `/home/oracle/archive_backups/scripts/backup-LTR_DBNEW.sh`:
+
+```bash
 #!/bin/bash -x
 
 source /home/oracle/.bashrc
@@ -224,11 +171,11 @@ export WALLET_TAR=${ORACLE_UNQNAME}_wallet.tar
 
 #******************************************************************
 #
-#  set the number of days for KEEP backups 
+#  set the number of days for KEEP backups
 #
 #******************************************************************
 
-export KEEP_DAYS=60
+export KEEP_DAYS=365
 
 
 
@@ -257,9 +204,10 @@ fi
 cd /tmp
 tar -cvf /tmp/${WALLET_TAR} ${WALLET_DIR}
 
-#curl --request PUT --upload-file /tmp/${WALLET_TAR} https://objectstorage.us-ashburn-1.oraclecloud.com/p/G289ygr9_pBviy-5Z8M6w2f4Vw3qUBV55np7bWBYklNm6RkJtXKeIVpm-q0V_2zI/n/id20skavsofo/b/dbbackup_wallets/o/${ORACLE_UNQNAME}/${NOW}/${WALLET_TAR}
 
-oci os object put -bn dbbackup_wallets --file /tmp/${WALLET_TAR} --name ${ORACLE_UNQNAME}/${NOW_WALLET}/${WALLET_TAR} -ns idi1o0a010nx
+curl --request PUT --upload-file /tmp/${WALLET_TAR} https://objectstorage.sa-saopaulo-1.oraclecloud.com/p/34BUCDjlSFi7NWVAACWoRlWjRJXChs8bTlex7a04655U5ryk-Vn5BPZcTBhmRhzh/n/idi1o0a010nx/b/db_backup_wallets/o/${ORACLE_UNQNAME}/${NOW}/${WALLET_TAR}
+
+#oci os object put -bn dbbackup_wallets --file /tmp/${WALLET_TAR} --name ${ORACLE_UNQNAME}/${NOW_WALLET}/${WALLET_TAR} -ns idi1o0a010nx
 
 
 
@@ -272,11 +220,11 @@ rm /tmp/${WALLET_TAR}
 
 #******************************************************************
 #
-#  get the list of backups from the catalog 
+#  get the list of backups from the catalog
 #
 #******************************************************************
 
-rman target / catalog /@dbrs log=${TAG_LIST} << EOF 
+rman target / catalog /@dbrs log=${TAG_LIST} << EOF
 list backup of database;
 exit;
 EOF
@@ -309,7 +257,7 @@ done
 #
 #******************************************************************
 
-rman target / catalog /@dbrs log=/home/oracle/archive_backups/logs/${LOGFILE} cmdfile=/home/oracle/archive_backups/scripts/backup.rman using ${TAG} ${ORACLE_UNQNAME} ${KEEP_DAYS}
+rman target / catalog /@dbrs log=/home/oracle/archive_backups/logs/${LOGFILE} cmdfile=/home/oracle/archive_backups/scripts/rman_ltr.cmd using ${TAG} ${ORACLE_UNQNAME} ${KEEP_DAYS}
 
 
 
@@ -335,9 +283,9 @@ EOF
 #
 #******************************************************************
 
-#curl --request PUT --upload-file  /home/oracle/archive_backups/logs/${LOGFILE}  https://objectstorage.us-ashburn-1.oraclecloud.com/p/eoEOva83Vodrqv1AgL1cVD4TtM5TT9FQMz_sM40s_z5-qsXX0hCFqFGI_BvvtRk-/n/id20skavsofo/b/dbbackup_logs/o/${ORACLE_UNQNAME}/${NOW}/${LOGFILE}
+curl --request PUT --upload-file  /home/oracle/archive_backups/logs/${LOGFILE}  https://objectstorage.sa-saopaulo-1.oraclecloud.com/p/tRQiCqVjkmSchyD4888c4KfQQLkwuyJH13_jp9v7syLC55zzj0d-W_KfFeOIzBLO/n/idi1o0a010nx/b/db_backup_logs/o/${ORACLE_UNQNAME}/${NOW}/${LOGFILE}
 
-oci os object put -bn dbbackup_logs --file /home/oracle/archive_backups/logs/${LOGFILE} --name ${ORACLE_UNQNAME}/${NOW_WALLET}/${LOGFILE} -ns idi1o0a010nx
+#oci os object put -bn dbbackup_logs --file /home/oracle/archive_backups/logs/${LOGFILE} --name ${ORACLE_UNQNAME}/${NOW_WALLET}/${LOGFILE} -ns idi1o0a010nx
 
 
 
@@ -348,26 +296,29 @@ fi
 if test -f ${DELETE_FILE}; then
   rm ${DELETE_FILE}
 fi
-```
-
-
-Esse seria o arquivo de backup do rman : 
-
 
 ```
+
+O script pressupõe o uso para direto para a URL configurada para o PAR sem necessidade de autenticação, que a conexão ao rman catalog `/@cat` esteja configurada e que a wallet TDE esteja no subdiretório `tde` apontado por `WALLET_LOCATION`. Confirme esses três pontos no ambiente antes de executar. Guarde a cópia da wallet com controles de acesso adequados.
+
+## 5. Criar o arquivo RMAN
+
+Salve o conteúdo abaixo em `/home/oracle/archive_backups/scripts/backup.rman`. Substitua o caminho de `OPC_PFILE` pelo arquivo `.ora` realmente criado pelo instalador. Os quatro canais são um exemplo; ajuste o paralelismo à capacidade do banco e da rede.
+
+```rman
 SET ENCRYPTION ON;
 SET ENCRYPTION ALGORITHM 'AES256';
 SET COMPRESSION ALGORITHM 'MEDIUM' OPTIMIZE FOR LOAD TRUE;
 
 RUN {
   ALLOCATE CHANNEL ch1 DEVICE TYPE SBT_TAPE PARMS
-    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_3/dbs/opcDB26AI1.ora)';
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
   ALLOCATE CHANNEL ch2 DEVICE TYPE SBT_TAPE PARMS
-    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_3/dbs/opcDB26AI1.ora)';
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
   ALLOCATE CHANNEL ch3 DEVICE TYPE SBT_TAPE PARMS
-    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_3/dbs/opcDB26AI1.ora)';
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
   ALLOCATE CHANNEL ch4 DEVICE TYPE SBT_TAPE PARMS
-    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_3/dbs/opcDB26AI1.ora)';
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
 
   BACKUP AS COMPRESSED BACKUPSET DATABASE
     FORMAT '%d_KEEP_%T_%s_%p'
@@ -379,7 +330,46 @@ RUN {
 @/tmp/delete_list.temp
 }
 EXIT;
+```
 
+O `KEEP UNTIL TIME` define por quanto tempo o RMAN trata esse backup como cópia de arquivo. O `PREVIEW` mostra os arquivos necessários para uma restauração; não executa a recuperação. A tag facilita a identificação do conjunto no catálogo e no log. 
+
+Ajuste a quantidade de canais após medir carga de I/O no standby, utilização da rede e atraso de aplicação do Data Guard. Confirme o direito de uso da compressão `MEDIUM` para a edição e o licenciamento em questão. A criptografia exige acesso às chaves adequadas para a restauração futura.
+
+Para executar de forma ad-hoc, faça : 
 
 ```
+./backup-LTR_DBNEW.sh DBNEW1
+
+```
+
+## 6. Agendamento das execuções
+
+Para agendar as execuções, seguem alguns exemplo de cron : 
+
+```cron
+## Executar às **02:00 de 1º de janeiro**, no crontab do usuário `oracle` :
+0 2 1 1 * /home/oracle/archive_backups/scripts/backup-LTR_DBNEW.sh DBNEW1
+```
+
+Se a entrada estiver em `/etc/crontab`, informe o usuário na sexta coluna:
+
+```cron
+0 2 1 1 * oracle /home/oracle/archive_backups/scripts/backup-LTR_DBNEW.sh DBNEW1
+```
+
+## Tips & Tricks: cuidados que fizeram diferença no teste
+
+1. **Sem limpeza de archived logs no script anual.** `DELETE ARCHIVELOG` e `DELETE OBSOLETE` podem afetar a recuperação e as políticas de Data Guard; não faça a limpeza a partir desse job.
+2. **Backup completo para a retenção anual.** `BACKUP DATABASE` cria a cópia completa de arquivo; um `INCREMENTAL LEVEL 0` participa da estratégia de incrementais.
+3. **Regra de retenção e bucket temporário.** `KBHS-00719: RetentionRuleViolation` pode indicar tentativa de alterar arquivos temporários no bucket protegido. Confirme `OPC_TEMP_CONTAINER` no `opc*.ora` e que o bucket temporário não tenha retenção. Um `SetBucketLCP: 400 Bad Request` na instalação também pede checagem da política de gerenciamento de objetos pelo serviço Object Storage e das regras de ciclo de vida existentes.
+4. **Em caso de SwitchOver ** - Deve-se haver a copia dos scripts para o novo ambiente standby e desabilitar os schedules de backup afim de nao haver conflito/Lock com o Autonomous Recovery Service.
+
+## Referências Oracle
+
+- [RMAN: backups de arquivo `KEEP` e condições para archived logs](https://docs.oracle.com/en/database/oracle/oracle-database/26/bradv/backing-up-database.html)
+- [Oracle Database Cloud Backup Service no Oracle AI Database 26ai](https://docs.oracle.com/en/database/oracle/oracle-database/26/bradv/backup-cloud-service.html)
+- [RMAN em ambientes Data Guard](https://docs.oracle.com/en/database/oracle/oracle-database/26/sbydb/using-RMAN-in-oracle-data-guard-configurations.html)
+- [Módulo OCI: buckets imutáveis](https://docs.oracle.com/en/cloud/paas/db-backup-cloud/csdbb/storing-backups-oci-immutable-buckets.html)
+- [OCI Object Storage: regras de retenção](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usingretentionrules.htm)
 
