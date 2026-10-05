@@ -77,7 +77,7 @@ Como a biblioteca SBT nativa já está no Oracle Home desta instalação, o exem
 <img width="1112" height="316" alt="image" src="https://github.com/user-attachments/assets/1dc0070f-5f22-45a7-8873-c1d84716d9b9" />
 
 
-## 3. Preparar a execução RMAN na standby
+## 3. Preparar a execução RMAN no standby
 
 Crie uma pasta para os scripts, outra para a configuração e uma terceira para os logs:
 
@@ -87,8 +87,266 @@ mkdir -p /home/oracle/archive_backups/{scripts,config,logs}
 
 O fluxo esperado é: identificar o ambiente, carregar as variáveis do banco, copiar a wallet TDE, executar o RMAN, registrar os identificadores dos *backup pieces* e enviar wallet e log ao Object Storage. Ajuste os caminhos de TNS e wallet conforme BaseDB ou Exadata.
 
+Salve o conteúdo a seguir como `/home/oracle/archive_backups/scripts/backup-LTR_DBNEW.sh`:
 
-Salve como `/home/oracle/archive_backups/scripts/backup-LTR_DBNEW.rman`:
+```bash
+#!/bin/bash -x
+
+source /home/oracle/.bashrc
+
+
+#******************************************************************
+#
+#  Determine the DB type and set variable.
+#
+#******************************************************************
+
+
+if [ -d /var/opt/oracle/dbaas_acfs ]
+then
+  echo "Exadata"
+  export DB_TYPE="Exadata"
+elif [ -d /opt/oracle/dcs/commonstore/dbrs ]
+  then
+  echo "BaseDB"
+  export DB_TYPE="BaseDB"
+  export TNS_ADMIN=/opt/oracle/dcs/commonstore/dbrs/$ORACLE_UNQNAME
+  export WALLET_LOCATION=/opt/oracle/dcs/commonstore/wallets/$ORACLE_UNQNAME
+else
+  echo "Unknown DB type"
+  exit 1
+fi
+
+
+
+
+#******************************************************************
+#
+#  if this is ExaCC set the environment
+#
+#******************************************************************
+
+ if [[ "$DB_TYPE" == "Exadata" ]]
+  then
+
+    if [ -z "$1" ]
+      then
+       echo "The first arguement is the DB_NAME and was not entered"
+       exit 1
+    fi
+
+  export DB_NAME=$1
+  echo $DB_NAME
+  source /home/oracle/${DB_NAME}.env
+  export TNS_ADMIN=/var/opt/oracle/dbaas_acfs/${DB_NAME}/TEMP_TNS
+  export WALLET_LOCATION=/var/opt/oracle/dbaas_acfs/${DB_NAME}/wallet_root
+fi
+
+
+
+
+
+
+
+#******************************************************************
+#
+#  Set the variables that are used in this script
+#
+#******************************************************************
+
+export SCRIPT_DIR=/home/oracle/archive_backups/scripts
+export CONFIG_FILE=/home/oracle/archive_backups/config
+export NOW=`date '+%Y%m%d'`
+export NOW_WALLET=`date '+%Y%m%d%M%S'`
+export KEEP=`date '+%Y%m%d' -d "+1 days"`
+export LOGFILE=${ORACLE_UNQNAME}_archive_${NOW}_until_${KEEP}.log
+export TAG=KEEP_${ORACLE_UNQNAME}_${NOW}
+export DELETE_FILE=/tmp/delete_list.temp
+export TAG_LIST=${SCRIPT_DIR}/tag_list.temp
+export WALLET_DIR=${ORACLE_UNQNAME}_wallet
+export WALLET_TAR=${ORACLE_UNQNAME}_wallet.tar
+
+
+
+
+#******************************************************************
+#
+#  set the number of days for KEEP backups
+#
+#******************************************************************
+
+export KEEP_DAYS=365
+
+
+
+
+#******************************************************************
+#
+#  Backup the encryption wallet
+#
+#******************************************************************
+
+
+
+
+if test -d /tmp/${WALLET_DIR}; then
+  rm  -R /tmp/${WALLET_DIR}
+fi
+
+mkdir /tmp/${WALLET_DIR}
+
+cp ${WALLET_LOCATION}/tde/*.p12 /tmp/${WALLET_DIR}/.
+
+if test -f /tmp/${WALLET_TAR}; then
+   rm /tmp/${WALLET_TAR}
+fi
+
+cd /tmp
+tar -cvf /tmp/${WALLET_TAR} ${WALLET_DIR}
+
+
+curl --request PUT --upload-file /tmp/${WALLET_TAR} https://objectstorage.sa-saopaulo-1.oraclecloud.com/p/34BUCDjlSFi7NWVAACWoRlWjRJXChs8bTlex7a04655U5ryk-Vn5BPZcTBhmRhzh/n/idi1o0a010nx/b/db_backup_wallets/o/${ORACLE_UNQNAME}/${NOW}/${WALLET_TAR}
+
+#oci os object put -bn dbbackup_wallets --file /tmp/${WALLET_TAR} --name ${ORACLE_UNQNAME}/${NOW_WALLET}/${WALLET_TAR} -ns idi1o0a010nx
+
+
+
+rm  -R /tmp/${WALLET_DIR}
+rm /tmp/${WALLET_TAR}
+
+
+
+
+
+#******************************************************************
+#
+#  get the list of backups from the catalog
+#
+#******************************************************************
+
+rman target / catalog /@dbrs log=${TAG_LIST} << EOF
+list backup of database;
+exit;
+EOF
+
+
+
+#******************************************************************
+#
+#  create script section to delete obsolete of previous archival backups
+#
+#******************************************************************
+
+if test -f ${DELETE_FILE}; then
+rm ${DELETE_FILE}
+fi
+
+
+touch ${DELETE_FILE}
+
+for i  in `grep Tag ${TAG_LIST} | cut -d" " -f21 | sort -u | grep KEEP`;
+do
+   echo 'delete obsolete recovery window of ${KEP_DAYS} days  tag='${i}';' >> ${DELETE_FILE}
+done
+
+
+
+#******************************************************************
+#
+#  create archival backup for $KEEP_DAYS and remove old obsolete backups
+#
+#******************************************************************
+
+rman target / catalog /@dbrs log=/home/oracle/archive_backups/logs/${LOGFILE} cmdfile=/home/oracle/archive_backups/scripts/rman_ltr.cmd using ${TAG} ${ORACLE_UNQNAME} ${KEEP_DAYS}
+
+
+
+#******************************************************************
+#
+#  create get list of commands to restore this backup
+#
+#******************************************************************
+
+
+sqlplus "/ as sysdba" << EOF  >> /home/oracle/archive_backups/logs/${LOGFILE}
+set linesize 130
+set pagesize 0
+select 'catalog device type ''SBT_TAPE'' backuppiece ''' || handle || ''';' from v\$backup_piece where  tag =upper('${TAG}');
+exit;
+EOF
+
+
+
+#******************************************************************
+#
+#  Upload log file
+#
+#******************************************************************
+
+curl --request PUT --upload-file  /home/oracle/archive_backups/logs/${LOGFILE}  https://objectstorage.sa-saopaulo-1.oraclecloud.com/p/tRQiCqVjkmSchyD4888c4KfQQLkwuyJH13_jp9v7syLC55zzj0d-W_KfFeOIzBLO/n/idi1o0a010nx/b/db_backup_logs/o/${ORACLE_UNQNAME}/${NOW}/${LOGFILE}
+
+#oci os object put -bn dbbackup_logs --file /home/oracle/archive_backups/logs/${LOGFILE} --name ${ORACLE_UNQNAME}/${NOW_WALLET}/${LOGFILE} -ns idi1o0a010nx
+
+
+
+if test -f ${TAG_LIST}; then
+  rm ${TAG_LIST}
+fi
+
+if test -f ${DELETE_FILE}; then
+  rm ${DELETE_FILE}
+fi
+
+```
+
+O script pressupõe o uso para direto para a URL configurada para o PAR sem necessidade de autenticação, que a conexão ao rman catalog `/@cat` esteja configurada e que a wallet TDE esteja no subdiretório `tde` apontado por `WALLET_LOCATION`. Confirme esses três pontos no ambiente antes de executar. Guarde a cópia da wallet com controles de acesso adequados.
+
+## 5. Criar o arquivo RMAN
+
+Salve o conteúdo abaixo em `/home/oracle/archive_backups/scripts/backup.rman`. Substitua o caminho de `OPC_PFILE` pelo arquivo `.ora` realmente criado pelo instalador. Os quatro canais são um exemplo; ajuste o paralelismo à capacidade do banco e da rede.
+
+```rman
+SET ENCRYPTION ON;
+SET ENCRYPTION ALGORITHM 'AES256';
+SET COMPRESSION ALGORITHM 'MEDIUM' OPTIMIZE FOR LOAD TRUE;
+
+RUN {
+  ALLOCATE CHANNEL ch1 DEVICE TYPE SBT_TAPE PARMS
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
+  ALLOCATE CHANNEL ch2 DEVICE TYPE SBT_TAPE PARMS
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
+  ALLOCATE CHANNEL ch3 DEVICE TYPE SBT_TAPE PARMS
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
+  ALLOCATE CHANNEL ch4 DEVICE TYPE SBT_TAPE PARMS
+    'SBT_LIBRARY=oracle.oci,SBT_PARMS=(OPC_PFILE=/u02/app/oracle/product/23.0.0.0/dbhome_2/dbs/opcDBNEW11.ora)';
+
+  BACKUP AS COMPRESSED BACKUPSET DATABASE
+    FORMAT '%d_KEEP_%T_%s_%p'
+    KEEP UNTIL TIME 'SYSDATE+&3'
+    TAG '&1';
+
+  RESTORE DATABASE FROM TAG '&1' PREVIEW;
+
+@/tmp/delete_list.temp
+}
+EXIT;
+```
+
+O `KEEP UNTIL TIME` define por quanto tempo o RMAN trata esse backup como cópia de arquivo. O `PREVIEW` mostra os arquivos necessários para uma restauração; não executa a recuperação. A tag facilita a identificação do conjunto no catálogo e no log. O parâmetro `&2`, correspondente ao nome do banco, fica disponível ao script RMAN, embora não seja utilizado neste exemplo.
+
+para executar , faça : 
+
+
+
+
+```
+./rman_ltr.sh DBNEW1
+
+```
+
+
+
+Salve o conteúdo a seguir como `/home/oracle/archive_backups/scripts/backup-LTR_DBNEW.rman`:
 
 ```rman
 SET ENCRYPTION ON;
@@ -124,87 +382,11 @@ O `KEEP UNTIL TIME` define por quanto tempo o RMAN trata esse backup como cópia
 
 **Control file:** ao executar `BACKUP ... KEEP`, o RMAN inclui o control file e o SPFILE nos conjuntos criados com os parâmetros do backup; **não cria um autobackup separado em decorrência desse comando**, mesmo se `CONFIGURE CONTROLFILE AUTOBACKUP ON` estiver ativo. Verifique em `LIST BACKUP OF CONTROLFILE` o handle e a mídia da peça resultante. 
 
-## 5. Executar e preservar um manifesto do backup
 
-Crie os diretórios como usuário `oracle` e associe a execução ao **SID da instância standby**, depois de verificar o papel no passo 1. Substitua a conexão ao catálogo pela configuração aprovada para este Data Guard; o exemplo abaixo só usa `target /` para não depender das credenciais do ARS. Se já existir um catálogo central, avalie a conexão ao catálogo na standby sem modificar seu esquema, políticas ou canais. Salve este wrapper como `/home/oracle/archive_backups/scripts/rman_ltr.sh`:
 
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-umask 077
+## 6. Agendamento das execuções
 
-export ORACLE_SID="${1:?Informe o SID da instancia standby}"
-export ORAENV_ASK=NO
-. oraenv >/dev/null
-
-ROLE=$(sqlplus -s '/ as sysdba' <<'SQL'
-SET HEADING OFF FEEDBACK OFF PAGESIZE 0 VERIFY OFF
-SELECT database_role FROM v$database;
-EXIT;
-SQL
-)
-ROLE=$(printf '%s' "$ROLE" | tr -d '[:space:]')
-if [[ "$ROLE" != "PHYSICALSTANDBY" ]]; then
-  printf 'Papel inesperado: %s; backup nao iniciado.\n' "$ROLE" >&2
-  exit 1
-fi
-
-BASE=/home/oracle/archive_backups
-mkdir -p "$BASE/logs"
-KEEP_DAYS=365
-TAG="KEEP_${ORACLE_SID}_$(date +%Y%m%d)"
-OPC_PFILE="$ORACLE_HOME/dbs/opc${ORACLE_SID}.ora"
-LOGFILE="$BASE/logs/${TAG}.log"
-MANIFEST="$BASE/logs/${TAG}.manifest.txt"
-test -r "$OPC_PFILE"
-
-rman target / \
-  cmdfile="$BASE/scripts/backup_standby.rman" \
-  log="$LOGFILE" \
-  using "$TAG" "$KEEP_DAYS" "$OPC_PFILE"
-
-if grep -Eq '^(RMAN-0[356]|ORA-[0-9]{5}:)' "$LOGFILE"; then
-  printf 'Revise as falhas em %s\n' "$LOGFILE" >&2
-  exit 1
-fi
-
-sqlplus -s '/ as sysdba' > "$MANIFEST" <<SQL
-SET HEADING ON FEEDBACK OFF LINESIZE 250 PAGESIZE 100
-SELECT dbid, db_unique_name, database_role FROM v\$database;
-SELECT handle, tag, status
-FROM v\$backup_piece
-WHERE tag = UPPER('$TAG')
-ORDER BY handle;
-EXIT;
-SQL
-printf 'Backup: %s\nManifesto: %s\n' "$LOGFILE" "$MANIFEST"
-```
-
-Execute primeiro manualmente com `chmod 700 /home/oracle/archive_backups/scripts/rman_ltr.sh` e `/home/oracle/archive_backups/scripts/rman_ltr.sh <SID_DA_STANDBY>`. Examine o log: canais devem identificar a **Oracle Database Backup Service Library**, conclusão das peças SBT, tag, prazo `KEEP`, destino de mídia e eventuais `ORA-`/`RMAN-`. O wrapper registra erros RMAN e os handles, mas **não** equivale a um teste de recuperação ou garante sozinho que wallet, control file e archived logs estejam preservados. Complemente os alertas e o envio seguro do manifesto/log à solução de monitoramento do ambiente.
-
-Registre em um manifesto protegido: `DBID`, `DB_UNIQUE_NAME`, região, bucket, data, tag, duração `KEEP`, handles do control file e das demais peças, versão do banco e do módulo, caminho do `opc*.ora` e local da wallet TDE. Se você também criar um autobackup independente, registre seu formato e handle. Para obter handles, na standby:
-
-```sql
-SET LINESIZE 250 PAGESIZE 100
-SELECT handle, tag, status
-FROM v$backup_piece
-WHERE tag = UPPER('<TAG_DO_BACKUP>')
-ORDER BY handle;
-```
-
-Esse `SELECT` **apenas imprime dados**. Ele não executa `CATALOG DEVICE TYPE SBT_TAPE`. Enquanto o catálogo ou control file conservar os registros, o RMAN já conhece as peças. Se os registros forem perdidos, use os handles preservados para recatalogar com um canal que aponte explicitamente para `oracle.oci`; uma sessão que usa por padrão a biblioteca do ARS (`libra.so`) tentará encontrar a peça no serviço errado. Também existem procedimentos documentados de extração de metadados do Object Storage. [Metadados de backup no serviço](https://docs.oracle.com/en/cloud/paas/db-backup-cloud/csdbb/backing-oracle-database-backup-cloud-service.html).
-
-## 6. Guardar a wallet e verificar a recuperação
-
-Guarde separadamente a **wallet TDE do banco**, a wallet criada pelo módulo OCI, a chave ou o método de autenticação OCI, os arquivos de configuração e o manifesto. A wallet TDE da standby pode usar caminhos diferentes dos do primário; confirme a localização real com a administração do banco antes de copiar. Restrinja o acesso ao bucket de chaves. Evite publicar URLs de *pre-authenticated requests* (PAR): quem possuir uma PAR com permissão de gravação pode usá-la dentro de seu escopo enquanto estiver válida. Se uma PAR real tiver sido inserida em um script distribuído, revogue-a e crie outra. Para envio automatizado de wallet e logs, use uma identidade OCI com permissões restritas e valide a ferramenta de upload escolhida (por exemplo, OCI CLI).
-
-Antes da automação anual, faça um ensaio **em ambiente isolado**, inicialmente enquanto os objetos estiverem na camada Standard, e depois repita após arquivamento para medir o prazo de restauração da camada. O ensaio deve usar o mesmo `opc*.ora`/módulo e a wallet TDE recuperada; testar somente `RESTORE ... PREVIEW` informa seleção de peças, mas não prova a leitura completa nem que o banco abrirá.
-
-No RMAN do ambiente de teste, aloque canais OCI explicitamente e use `RESTORE DATABASE FROM TAG '<TAG>' VALIDATE` (adapte à topologia, ao catálogo e aos arquivos de controle disponíveis). Para uma prova completa, restaure control file, datafiles e redo necessário e execute a recuperação até um SCN verificável. Se precisar recatalogar uma peça, faça-o **com o módulo OCI** e um handle preservado, conforme a sintaxe testada para sua versão. Documente a faixa de archived logs utilizada e o resultado da abertura do banco. Uma recuperação do **primário** a partir de peças geradas na standby requer planejamento específico de control file, arquivos e identidade Data Guard.
-
-> **Captura sugerida:** trecho do `LIST BACKUP` com o campo `Media` apontando para Object Storage, a peça que contém o control file e evidências do teste de restauração.
-
-## 7. Agendar somente após o ensaio
+ Pode
 
 Para executar às **02:00 de 1º de janeiro**, no crontab do usuário `oracle` da standby:
 
