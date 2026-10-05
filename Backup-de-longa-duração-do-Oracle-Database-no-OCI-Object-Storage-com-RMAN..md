@@ -372,10 +372,10 @@ Para finalizar agende na cron ou em outro software de scheduler :
 # Tips & Tricks: cuidados para o backup de longa retenção
 
 1. Preserve os archived logs durante o backup.
-   ** Evite colocar DELETE INPUT, DELETE ALL INPUT ou DELETE ARCHIVELOG no script anual.**
+**_Evite colocar DELETE INPUT, DELETE ALL INPUT ou DELETE ARCHIVELOG no script anual._**
  A limpeza deve seguir a política operacional configurada no ARS, especialmente quando o backup full pode levar mais de um dia. 
 
-2. Revise a retenção dos logs na FRA antes de começar. No exemplo de DBNEW1, archivelogRetentionDaysInFRA=1. Se o backup puder durar mais de 24 horas, aumente esse valor com uma margem adequada e dimensione a FRA para suportar o volume de redo gerado no período. Aumentar o número de dias sem espaço disponível não garante que os arquivos permanecerão acessíveis.
+2. Revise a retenção dos logs na FRA antes de começar. No exemplo de DBNEW1, archivelogRetentionDaysInFRA=1. **_Se o backup puder durar mais de 24 horas, aumente esse valor com uma margem adequada e dimensione a FRA para suportar o volume de redo gerado no período_**. Aumentar o número de dias sem espaço disponível não garante que os arquivos permanecerão acessíveis.
 
 Para um backup anual que pode passar de 24 horas, eu usaria 3 dias como ponto de partida, ajustando conforme a duração observada e o espaço disponível na FRA. Faça a alteração pela configuração do dbaascli com o usuario oracle : 
 
