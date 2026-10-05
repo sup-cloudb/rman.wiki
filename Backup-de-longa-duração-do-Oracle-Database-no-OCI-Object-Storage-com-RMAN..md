@@ -38,11 +38,12 @@ No servidor, confirme a presença do instalador:
 
 ```bash
 ls -l "$ORACLE_HOME/lib/oci_installer.zip"
+ls -lh "$ORACLE_HOME/lib" | egrep '(oci_installer|opc_installer|az_setup|osbws_installer|ra_installer|opc_aarch64|osbws_aarch64|ra_aarch64)'
+
 ```
 
-![Instaladores disponíveis no Oracle Home](https://github.com/user-attachments/assets/dbe4b9a2-363d-4f69-ae07-131d407d319c)
+<img width="1356" height="129" alt="image" src="https://github.com/user-attachments/assets/b31b8f24-bd38-4d52-9ea0-c8166ed61433" />
 
-![Biblioteca nativa disponível no Oracle Home](https://github.com/user-attachments/assets/13f9bcc8-38ae-48ef-8909-12cbab2e7159)
 
 ## 3. Preparar a chave de API e os diretórios
 
